@@ -12,8 +12,9 @@ function drawDanger(strike, impact = false) {
     ctx.restore();
     return;
   }
-  ctx.fillStyle = impact ? '#ffbd6461' : strike.effect === 'spell' ? '#976ee555' : '#dc595c4c';
-  ctx.strokeStyle = impact ? '#ffe3a7bc' : strike.effect === 'spell' ? '#d9bbffc8' : '#ff9691c8';
+  const color = strike.element && commandColors[strike.element];
+  ctx.fillStyle = color ? color+(impact ? '7f' : '4a') : impact ? '#ffbd6461' : strike.effect === 'spell' ? '#976ee555' : '#dc595c4c';
+  ctx.strokeStyle = color ? color+'d0' : impact ? '#ffe3a7bc' : strike.effect === 'spell' ? '#d9bbffc8' : '#ff9691c8';
   ctx.lineWidth = impact ? 3 : 2;
   const {x,y,range,direction,width} = strike;
   ctx.beginPath();
@@ -88,10 +89,12 @@ function drawActionBattle() {
       const {unit,armorPart,profile} = foe;
       monster(unit,point.x,y,size,{face:foe.facing.x,pose:!unit.hp ? 8 : foe.hitUntil>clock ? 5 : foe.strike ? 3 : undefined});
       if (!unit.hp) return;
+      if (foe.leader && cinemaMoment()?.kind === 'transformation') drawCinematicEffect(ctx,point.x,y-28);
       const height = Math.max(44,y-26-size*21);
       if (foe.guardUntil > clock) diamond(point.x+foe.facing.x*9,y-17,8,14,'#a7d5eea5');
       if (foe.healedUntil > clock) lightAt(ctx,point.x,y-16,31,'#c9f0b78c');
       if (foe.helpUntil > clock) label('救援',point.x,height-5,'#ffeabb',10);
+      else if (foe.exposedUntil > clock) label('隙',point.x,height-5,'#f8e7a7',10);
       if (armorPart?.hp > 0) {
         rect(point.x-24,height+7,48,3,'#2d283a');
         rect(point.x-24,height+7,48*armorPart.hp/armorPart.max,3,'#ddb980');

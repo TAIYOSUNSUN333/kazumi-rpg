@@ -12,7 +12,7 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(URL)
     tap = lambda name: page.get_by_role('button', name=name, exact=True).tap()
-    for name in ('はじめから','ソソとの思い出','戸口を調べる','旅支度をする','街道へ出る'):
+    for name in ('はじめから','プロローグをスキップ','第1章へ'):
         tap(name)
     # An old save must load with its progress, an empty family and its original Soso state.
     page.evaluate("""() => {
@@ -26,7 +26,7 @@ with sync_playwright() as pw:
       storage.write(saveKey,old);
     }""")
     page.reload()
-    tap('冒険を再開')
+    tap('つづきから')
     assert page.evaluate("player.gold === 900 && joined && family.children.length === 0")
     page.evaluate('openMenu()')
     tap('恋愛・相性')
@@ -104,7 +104,7 @@ with sync_playwright() as pw:
     tap('釣った魚の塩焼き')
     assert page.evaluate('family.houses[0].fish === 0 && family.houses[0].produce === 3')
     page.reload()
-    tap('冒険を再開')
+    tap('つづきから')
     assert page.evaluate("joined && family.spouse === '一郎' && family.children.length === 2 && family.houses[0].tier === 2")
     assert page.evaluate("""() => {
       const silhouettes = new Set(enemies.map(enemy => anatomyFor(enemy).group));

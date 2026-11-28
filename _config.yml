@@ -10,4 +10,5 @@ exclude:
   - package-lock.json
   - DEVELOPMENT_PROGRESS.md
   - GAME_SPEC.md
+  - STORY_ARCS.md
   - tests

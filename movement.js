@@ -22,6 +22,7 @@ const featureCache = [];
 const roofCache = new WeakMap();
 
 function movementAllowed() {
+  if (battle?.intro) return false;
   return !paused && !doorTransition && !innScene &&
     (mode === 'field' || isActionBattle() && battle.age >= .36 && player.hp > 0 && (!joined || cat.hp > 0));
 }

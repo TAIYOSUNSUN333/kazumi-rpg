@@ -172,12 +172,24 @@ const hairShapes = [
 
 function personArt(name, pose=0, portrait=false, mood='calm') {
   const seed=visualSeed(name);
-  return cachedCanvas('person:'+seed+'/'+pose+'/'+portrait+'/'+mood,92,96,g => {
-    const [shadow,cloth,trim,light]=artPalettes[seed%artPalettes.length];
+  const context = /・(\d+)$/.exec(name);
+  const region = context && prefectures[Number(context[1])];
+  const roleName = name.split('・')[0];
+  const season = portrait ? 0 : seasonIndex();
+  const widthPx = portrait ? 92 : 46;
+  const heightPx = portrait ? 96 : 48;
+  return cachedCanvas('person:'+seed+'/'+pose+'/'+portrait+'/'+mood+'/'+season,widthPx,heightPx,g => {
+    if (!portrait) g.scale(.5,.5);
+    const [shadow,base,trim,light]=artPalettes[seed%artPalettes.length];
+    const cloth = region?.color || base;
+    const child = roleName.includes('子ども');
+    const elder = /老人|渡し守|宮司/.test(roleName);
+    const soldier = /兵士|護衛|番人/.test(roleName);
+    const trade = /鍛冶|職人|料理|漁/.test(roleName);
     const skin=['#f2cca7','#c89472','#ddab88','#ad775e'][(seed>>>5)%4];
-    const hair=['#37283d','#593c37','#764746','#534861','#654a3e'][(seed>>>9)%5];
+    const hair=elder ? '#c1b6b0' : ['#37283d','#593c37','#764746','#534861','#654a3e'][(seed>>>9)%5];
     const profile=companionProfiles[name];
-    const width=12+(seed>>>13)%7;
+    const width=(child ? 9 : trade ? 16 : 12)+(seed>>>13)%6;
     const stride=pose === 1 ? 5 : pose === 2 ? -5 : 0;
     if (portrait) {
       g.fillStyle=shadow;g.fillRect(0,0,92,96);
@@ -186,12 +198,29 @@ function personArt(name, pose=0, portrait=false, mood='calm') {
     }
     g.translate(46,portrait ? 104 : 90);
     if (portrait) g.scale(1.26,1.26);
+    if (child) g.scale(.83,.82);
+    if (elder) g.rotate(-.07);
+    if (pose === 9) g.scale(1,.72);
     if (pose===8) { g.translate(0,-18); g.rotate(-.9); }
     g.fillStyle=shadow;
     g.fillRect(-width*.64+stride,-14,8,14); g.fillRect(width*.64-8-stride,-14,8,14);
     artInk(g,cloth,[[-width,-37],[width,-37],[width+3,-13],[-width-3,-13]]);
     artInk(g,profile?.color || trim,[[-width,-37],[-3,-33],[5,-16],[-width+2,-16]]);
     g.fillStyle=light;g.fillRect(-width,-19,width*2,3);
+    if (soldier) {
+      g.fillStyle='#a5a9af';g.fillRect(-width,-35,width*2,4);
+      g.fillRect(width+5,-50,2,47);
+    } else if (trade) {
+      g.fillStyle=trim;g.fillRect(-8,-31,16,15);
+      g.fillStyle=light;g.fillRect(1,-25,5,3);
+    } else if (season === 3 || region?.terrain === 'snow') {
+      artInk(g,trim,[[-width-2,-37],[width+2,-37],[width+4,-30],[3,-29],[-3,-25],[-width-4,-30]]);
+    }
+    if (profile) {
+      const weapon = profile.role === 'sword' ? '#d6dae4' : profile.role === 'heal' ? '#91d4b9' : profile.color;
+      g.fillStyle=weapon;g.fillRect(width+7,-39,2,33);
+      artOval(g,light,width+8,-39,2,3);
+    }
     artOval(g,skin,-width-1,-27,5,7);artOval(g,skin,width+1,-27,5,7);
     artInk(g,hair,hairShapes[(seed>>>17)%hairShapes.length]);
     artOval(g,skin,0,-46,12,14);
@@ -208,6 +237,13 @@ function personArt(name, pose=0, portrait=false, mood='calm') {
       artOval(g,'#c46f6880',-8,-43,3,1.5);artOval(g,'#c46f6880',8,-43,3,1.5);
     }
     if (mood==='surprised') artOval(g,shadow,0,-39,2,3);
+    if (mood==='angry') {
+      artInk(g,shadow,[[-9,-52],[-2,-49],[-2,-51],[-9,-54]]);
+      artInk(g,shadow,[[9,-52],[2,-49],[2,-51],[9,-54]]);
+    }
+    if (elder) {
+      g.fillStyle='#915e56';g.fillRect(-10,-43,3,1);g.fillRect(7,-43,3,1);
+    }
   });
 }
 

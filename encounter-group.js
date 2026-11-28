@@ -26,6 +26,51 @@ function encounterKind(enemy) {
   return enemy.chapter % 5 === 3 ? 'raid' : 'elite';
 }
 
+const encounterBalance = {
+  ordinary:{leader:1.24, troop:1.24, power:1.04},
+  elite:{leader:1.72, troop:1.35, power:1.18},
+  raid:{leader:1.54, troop:1.22, power:1.13},
+  mid:{leader:1.85, troop:1.3, power:1.19, cap:.039},
+  major:{leader:2.03, troop:1.43, power:1.25, cap:.025},
+  trial:{leader:2.15, troop:1.48, power:1.29, cap:.018},
+  final:{leader:2.28, troop:1.43, power:1.34, cap:.014}
+};
+
+const enemyStatusByElement = {炎:'burn',氷:'chill',雷:'chill',闇:'blind'};
+const enemyStatusLabel = {burn:'火傷',chill:'鈍足',blind:'暗闇'};
+
+function bossOpening(foe, technique, exposed) {
+  if (!foe.leader || !foe.unit.boss) return 1;
+  if (exposed) {
+    foe.lastTechnique = null;
+    foe.repeats = 0;
+    return 1.35;
+  }
+  if (!technique) return 1;
+  foe.repeats = foe.lastTechnique === technique ? (foe.repeats || 0)+1 : 0;
+  foe.lastTechnique = technique;
+  return Math.max(.48,1-foe.repeats*.13);
+}
+
+function limitBossBurst(foe, damage, exposed) {
+  if (!foe.leader || !foe.unit.boss) return damage;
+  const rank = foe.unit.trial !== undefined ? 'trial' : isFinalBoss(foe.unit) ? 'final' : foe.unit.rank;
+  const cap = encounterBalance[rank]?.cap ?? encounterBalance.major.cap;
+  return Math.min(damage,Math.max(8,foe.unit.max*cap*(exposed ? 2 : 1)));
+}
+
+function enemyPhaseSequence(unit) {
+  const phase = foePhase(unit);
+  if (phase === 1) return unit.pattern || (isFinalBoss(unit) ? finalSequences[0] :
+    unit.rank === 'mid' ? midSequence : bossPatterns[unit.chapter%bossPatterns.length]);
+  return finalSequences[phase-1];
+}
+
+function spellElement(foe) {
+  const element = foeElement(foe);
+  return element === '無' ? '炎' : element;
+}
+
 function groupRole(source, kind, index) {
   if (!index && source.boss) return 'commander';
   if (kind !== 'ordinary' && index === 1) return 'guard';
@@ -47,8 +92,8 @@ function createEnemyGroup(source) {
   const kind = encounterKind(source);
   const rule = encounterRules[kind];
   const chapter = source.chapter+1;
-  const progression = chapter <= 5 ? 0 : chapter < 10 ? .07 : chapter <= 12 ? .16 :
-    chapter <= 20 ? .09 : chapter <= 30 ? .14 : chapter <= 40 ? .20 : chapter <= 46 ? .26 : .32;
+  const progression = (chapter-1)/46;
+  const balance = encounterBalance[isFinalBoss(source) ? 'final' : kind];
   const total = rule.min + Math.floor(Math.random()*(rule.max-rule.min+1));
   const opening = Math.min(total,rule.opening+Math.floor(Math.random()*2));
   const reserve = kind !== 'ordinary' || total >= 5 ? Math.max(0,total-opening) : 0;
@@ -59,12 +104,14 @@ function createEnemyGroup(source) {
     const type = groupRole(source,kind,index);
     const profile = enemyRoles[type];
     const protection = kind === 'trial' ? 1.55 : kind === 'major' || kind === 'raid' ? 1.22 : kind === 'elite' ? 1.12 : 1;
-    const scale = leader ? profile.hp*(1.10+progression) : (source.chapter < 10 ? .47 : .52) * profile.hp * protection;
+    const scale = leader ? profile.hp*balance.leader*(1+.38*progression) :
+      (.48+.20*progression)*profile.hp*protection*balance.troop;
     const max = Math.max(9,Math.ceil(base.max*scale));
     const unit = {...base,max,
       hp:leader ? Math.max(1,Math.ceil(max*source.hp/source.max)) : max,
-      power:Math.ceil(base.power*profile.power*(leader ? 1.07+progression*.30 : protection*.72)),
-      speed:base.speed*profile.speed*(1+progression*.27), defense:Math.ceil(base.power*profile.armor*(leader ? 1.2 : 1)),
+      power:Math.ceil(base.power*profile.power*balance.power*(leader ? 1.02+progression*.25 : .72+progression*.20)),
+      speed:base.speed*profile.speed*(1+progression*.20),
+      defense:Math.ceil(base.power*profile.armor*(leader ? 1.35+progression*.65 : 1.1+progression*.45)),
       range:base.range+profile.range, flash:0};
     const wave = index < total-reserve ? 0 : index < opening+Math.ceil(reserve*.56) ? 1 : 2;
     return {unit,index,leader,type,profile,wave,mp:profile.mp,state:wave ? 'reserve' : 'active',
@@ -108,7 +155,8 @@ function summonEnemy(group, caster) {
 
 function foePhaseCount(unit) {
   if (isFinalBoss(unit)) return 3;
-  return unit.rank === 'major' || unit.trial !== undefined ? 2 : 1;
+  if (!unit.boss) return 1;
+  return unit.rank === 'major' && unit.chapter >= 22 || unit.trial !== undefined ? 3 : 2;
 }
 
 function foePhase(unit) {

@@ -49,7 +49,7 @@ function actorRow(name) {
   return regional < 0 ? 5 : 5 + regional % 3;
 }
 
-function decoratePanel(title) {
+function decoratePanel(title, person = null) {
   const parent = $('panel-body');
   const frame = document.createElement('img');
   frame.loading = 'lazy';
@@ -67,15 +67,15 @@ function decoratePanel(title) {
   }
 
   const speaker = parent.querySelector('.speaker')?.textContent.trim();
-  let character = [...knownActors.keys()].find(name => title.startsWith(name + 'を') || title.startsWith(name + 'と')) ||
+  let character = person?.name || [...knownActors.keys()].find(name => title.startsWith(name + 'を') || title.startsWith(name + 'と')) ||
     (title === '仲間とのひととき' ? currentCompanion()?.name : null) ||
     (['ソソとの思い出','ソソがいない','ソソは倒れた'].includes(title) ? 'ソソ' : null) ||
     (/^(小さな家の朝|冒険への旅立ち|若草山から続く道|世界に朝が戻った|一美は倒れた)/.test(title) ? '一美' : null);
-  if (!character) character = Object.keys(companionProfiles).find(name => title.startsWith(name+'を') || title.startsWith(name+'と')) ||
-    (speaker && speaker.length <= 20 ? (companionProfiles[speaker] ? speaker : speaker+'・'+chapterOf(player.x)) : null);
+  if (!character) character = Object.keys(companionProfiles).find(name => title === name || title.startsWith(name+'を') || title.startsWith(name+'と')) || speaker;
+  const portraitKey = person?.key || (character && !companionProfiles[character] ? character+'・'+chapterOf(player.x) : character);
   if (!character) return;
   const portrait = knownActors.get(character);
-  const mood = /別れ|倒れ|置き手紙/.test(title) ? 'solemn' : /恋愛|二人|約束|朝の窓辺/.test(title) ? 'romance' :
+  const mood = /怒|抗議|叱/.test(title) ? 'angry' : /別れ|倒れ|置き手紙/.test(title) ? 'solemn' : /恋愛|二人|約束|朝の窓辺/.test(title) ? 'romance' :
     /ひととき|仲直り|誕生/.test(title) ? 'warm' : /ソソがいない|危機/.test(title) ? 'surprised' : 'calm';
   if (portrait !== undefined) {
     const expressions = {'小さな家の朝':3,'若草山から続く道':2,'世界に朝が戻った':0,'一美は倒れた':1};
@@ -90,8 +90,14 @@ function decoratePanel(title) {
     preview.className='dialogue-art';
     preview.setAttribute('role','img');
     preview.setAttribute('aria-label',character);
-    preview.getContext('2d').drawImage(personArt(character,0,true,mood),0,0);
+    preview.getContext('2d').drawImage(personArt(portraitKey,0,true,mood),0,0);
     parent.prepend(preview);
+  }
+  if (!speaker) {
+    const caption = document.createElement('strong');
+    caption.className = 'portrait-caption';
+    caption.textContent = character;
+    parent.prepend(caption);
   }
 }
 
@@ -205,7 +211,7 @@ function skyEffects(g, chapter, forced) {
 let battleCinema = null;
 function startCinema(kind) {
   if (artMotion.matches || artQuality === 'low') return;
-  battleCinema = {kind, start:performance.now(), duration:kind === 'awakening' ? 1150 : 580};
+  battleCinema = {kind, start:performance.now(), duration:kind === 'awakening' || kind === 'transformation' ? 1150 : 580};
 }
 function cinemaMoment() {
   if (!battleCinema) return null;
@@ -218,7 +224,7 @@ function combatCamera(g) {
   if (!moment || !battle) return;
   const t = moment.progress;
   const wave = Math.sin(Math.PI * t);
-  const zoom = 1 + wave * (moment.kind === 'awakening' ? .10 : .064);
+  const zoom = 1 + wave * (moment.kind === 'transformation' ? .14 : moment.kind === 'awakening' ? .10 : .064);
   const shake = moment.kind === 'impact' ? Math.sin(t * 49) * 3 * (1 - t) : 0;
   g.translate(320 + shake, 195);
   g.scale(zoom, zoom);
@@ -229,7 +235,7 @@ function drawCinematicEffect(g, x, y, special = false) {
   const moment = cinemaMoment();
   if (!moment) return;
   const t = moment.progress;
-  const hue = moment.kind === 'awakening' || special ? '#ffe5a8' : '#cdeaff';
+  const hue = moment.kind === 'transformation' ? '#eb9aff' : moment.kind === 'awakening' || special ? '#ffe5a8' : '#cdeaff';
   g.save();
   g.globalAlpha *= (1 - t) * .84;
   g.strokeStyle = hue;
@@ -289,4 +295,50 @@ function drawArenaBackdrop(kind, chapter) {
   } else if (kind === 'volcano' || kind === 'temple') {
     lightAt(ctx,499,143,134,kind === 'volcano' ? '#f0724e53' : '#ffd78f53');
   }
+}
+
+let cutInTimer = 0;
+function showSkillCutIn(name, skill, {enemy = null, partner = false} = {}) {
+  const view = $('skill-cut-in');
+  const art = $('skill-cut-in-art');
+  art.replaceChildren();
+  const faces = partner ? [name,'ソソ'] : [name];
+  for (const face of faces) {
+    const picture = document.createElement('div');
+    picture.className = 'skill-face';
+    if (enemy) {
+      const creature = document.createElement('canvas');
+      creature.width = 112;
+      creature.height = 96;
+      creature.getContext('2d').drawImage(creatureArt(enemy),0,0);
+      picture.append(creature);
+    } else if (face === '一美' || face === 'ソソ') {
+      picture.dataset.face = face === '一美' ? 'hero' : 'cat';
+    } else {
+      const portrait = knownActors.get(face);
+      if (portrait !== undefined) {
+        const img = document.createElement('img');
+        img.src = 'assets/portrait-'+portrait+'.webp';
+        img.alt = '';
+        picture.append(img);
+      } else {
+        const portrait = document.createElement('canvas');
+        portrait.width = 92;
+        portrait.height = 96;
+        portrait.getContext('2d').drawImage(personArt(face,0,true,'angry'),0,0);
+        picture.append(portrait);
+      }
+    }
+    art.append(picture);
+  }
+  $('skill-cut-in-who').textContent = faces.join(' ＆ ');
+  $('skill-cut-in-name').textContent = skill;
+  view.dataset.enemy = String(Boolean(enemy));
+  view.hidden = false;
+  if (!artMotion.matches) view.animate([
+    {opacity:0,transform:'translateX(-16px)'},{opacity:1,transform:'translateX(0)',offset:.21},
+    {opacity:1,offset:.84},{opacity:0}
+  ],{duration:1050});
+  clearTimeout(cutInTimer);
+  cutInTimer = setTimeout(()=>{ view.hidden = true; },1040);
 }

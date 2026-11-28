@@ -125,33 +125,40 @@ function positionalHit(origin, damage, technique, foe, element) {
   }
   const armor = Math.min(damage*.32,foe.unit.defense*(technique === 'magic' ? .28 : .54));
   const tags = [foe.ward ? '結界' : '',blocked ? '防御' : '',multiplier > 1 ? name : '',weakness || elementalWeakness ? '弱点' : resistant ? '耐性' : '',critical ? '会心' : ''].filter(Boolean);
-  const result = (damage-armor)*multiplier*(weakness ? 1.25 : 1)*(critical ? 1.5 : 1)*
+  const exposed = elementalWeakness || weakness || multiplier > 1 || foe.exposedUntil > clock;
+  const adaptation = bossOpening(foe,technique,exposed);
+  if (adaptation < .65) tags.push('見切り');
+  const result = (damage-armor)*adaptation*multiplier*(weakness ? 1.25 : 1)*(critical ? 1.5 : 1)*
     (part?.hp === 0 ? 1.2 : 1)*(blocked ? .32 : 1)*(elementalWeakness ? 1.32 : resistant ? .63 : 1);
-  hurtActionEnemy(foe,result,tags.join('・'));
+  hurtActionEnemy(foe,result,tags.join('・'),exposed);
   if (foe.state === 'active' && !blocked && foe.body.size < 1.5) {
     const away = directionTo(point.x-origin.x,point.y-origin.y);
     moveArena(foe.key,away.x,away.y,6,[heroBlocker(),...groupBlockers(foe)]);
   }
 }
 
-function hurtActionEnemy(foe, damage, label = '') {
+function hurtActionEnemy(foe, damage, label = '', exposed = false) {
   if (!foe || foe.state !== 'active') return;
   const {unit} = foe;
   const phase = foePhase(unit);
-  const lost = damageEnemySlot(foe,damage);
+  const lost = damageEnemySlot(foe,limitBossBurst(foe,damage,exposed));
   if (!lost) return;
   const point = actorPoint(foe.key);
   foe.hitUntil = clock+.21;
   if (label.includes('会心') || foe.leader) battle.hitStop = performance.now()+45;
   addNumber((label ? label+' ' : '')+lost,point.x,battleDepth(point.y)-29,'#fff29a');
   if (foePhase(unit) > phase) {
-    battle.body = foe.body = groupCombatBody(foe);
+    if (foe.leader) battle.body = foe.body = groupCombatBody(foe);
     foe.strike = null;
     foe.pattern = 0;
-    foe.nextAt = clock+1.15;
+    foe.nextAt = clock+1.65;
+    foe.exposedUntil = clock+2.2;
+    foe.mp = Math.max(foe.mp,2);
+    foe.lastTechnique = null;
     battle.group.requested = true;
-    startCinema('impact');
-    audio.play('encounter');
+    startCinema('transformation');
+    audio.play('quake');
+    audio.play('seal');
     say(unit.name+'が第'+foePhase(unit)+'形態へ変身！',3);
   }
 }
@@ -207,7 +214,9 @@ function actionLimit() {
   startCinema('impact');
   if (joined) battle.catEffect = {until:clock+.85,type:ultimate ? 'creation' : 'holy'};
   audio.play(ultimate ? 'creation' : 'special');
-  say(ultimate ? '天地創生！' : joined ? '双星の誓い！' : '星閃の一撃！',2);
+  const skill = ultimate ? '天地創生' : joined ? '双星の誓い' : '星閃の一撃';
+  showSkillCutIn(ultimate ? 'ソソ' : '一美',skill,{partner:joined && !ultimate});
+  say(skill+'！',2);
   for (const foe of hit) {
     const cap = foe.unit.trial !== undefined ? .13 : .27;
     hurtActionEnemy(foe,Math.min(foe.unit.boss ? Math.ceil(foe.unit.max*cap) : Infinity,base));
@@ -221,12 +230,12 @@ function actionThinkOfSoso() {
   player.mp -= 10;
   startCinema('impact');
   audio.play('special');
+  showSkillCutIn('一美','ソソを思う');
   say('ソソを思う！',2);
   const power = attackPower()*5+Math.min(player.shards,36)+(joined ? catForm().atk : 30);
   for (const foe of targets) {
     const {unit} = foe;
-    const damage = unit.boss ? Math.min(Math.ceil(unit.max*.23),power) :
-      battle.group.kind === 'ordinary' ? unit.hp : Math.min(Math.ceil(unit.max*.75),power);
+    const damage = unit.boss ? power : Math.min(Math.ceil(unit.max*.46),power);
     hurtActionEnemy(foe,damage);
   }
 }
@@ -359,15 +368,15 @@ function enemyTacticMove(foe, target, distance) {
       return {label:'治療の光', effect:'heal',patient:wounded,lead:.83,range:174,power:0};
     }
   }
-  if ((type === 'mage' || unit.boss && foe.pattern % 4 === 3) && foe.mp > 0) {
-    return {label:unit.boss ? '必殺・星蝕の陣' : '術師の魔弾',effect:'spell',kind:'wave',
+  if ((type === 'mage' || unit.boss && foe.pattern % (phase > 1 ? 3 : 4) === 2) && foe.mp > 0) {
+    const element = spellElement(foe);
+    return {label:element + (unit.boss ? '・星蝕の陣' : 'の魔弾'),element,effect:'spell',kind:'wave',
       lead:unit.boss ? .93 : .73,range:unit.boss ? 147 : 113,width:24,power:unit.power*(unit.boss ? 1.48 : 1.17)};
   }
   if (foe.counterAt && clock >= foe.counterAt && distance < 66) {
     return {label:'盾返し',kind:'rush',lead:.47,range:67,width:25,power:unit.power*1.18};
   }
-  const sequence = unit.pattern || (isFinalBoss(unit) ? finalSequences[phase-1] :
-    unit.rank === 'mid' ? midSequence : bossPatterns[unit.chapter%bossPatterns.length]);
+  const sequence = unit.boss ? enemyPhaseSequence(unit) : [];
   let kind = unit.boss ? sequence[foe.pattern%sequence.length] : type === 'flanker' && foe.pattern%2 ? 'rush' : 'bite';
   if (unit.boss && foe.body.motion === 'stomp' && kind === 'slow') kind = 'stomp';
   const move = arenaAttacks[kind];
@@ -468,13 +477,23 @@ function hurtActionHero(power, strike) {
   const guarding = joined && cat.hp > 0 && player.hp <= maxHP() * .3 && arenaDistance(actorPoint('cat'), actorPoint('hero')) < 32;
   const facing = strike && directionTo(strike.x - battle.heroX, strike.y - battle.heroY);
   const blocked = (pressed('guard') || battle.autoGuard) && (!strike || facing.x * player.facing.x + facing.y * player.facing.y >= -.18);
-  const damage = Math.max(1, Math.ceil((power - defense()) * (guarding ? .5 : 1) * (blocked ? shieldEquipped ? .30 : .36 : 1)));
+  const damage = Math.max(1, Math.ceil((power - defense() * .86) * (guarding ? .5 : 1) * (blocked ? shieldEquipped ? .30 : .36 : 1)));
   player.hp = Math.max(0, player.hp - damage);
   flashUntil = clock + .2;
   invulnerableUntil = clock + .22;
   audio.play('hit');
-  if ((strike?.kind === 'stomp' || strike?.effect === 'spell') && !blocked) {
-    footingUntil = Math.max(footingUntil,clock+(strike.kind === 'stomp' ? 3.1 : 2.4));
+  if (!blocked && strike?.element) {
+    const status = enemyStatusByElement[strike.element];
+    if (status === 'burn') {
+      player.hp = Math.max(0,player.hp-Math.ceil(maxHP()*.045));
+    } else if (status === 'chill') {
+      footingUntil = Math.max(footingUntil,clock+2.7);
+    } else if (status === 'blind') {
+      attackAt = Math.max(attackAt,clock+.65);
+    }
+    if (status) addNumber(enemyStatusLabel[status],battle.heroX,battleDepth(battle.heroY)-63,'#e7beff');
+  } else if (!blocked && strike?.kind === 'stomp') {
+    footingUntil = Math.max(footingUntil,clock+3.1);
   }
   if (strike && !blocked) moveArena('hero', -facing.x, -facing.y, battle.body.size > 3 ? 18 : 9, groupBlockers());
   addNumber(blocked ? '防御 ' + damage : damage, battle.heroX, battleDepth(battle.heroY) - 48, '#ff9a9a');
@@ -529,6 +548,7 @@ function updateCompanion(dt,slot) {
       slot.skillAt = clock+17;
       battle.skillCue = {name:signature.name,color:signature.color,until:clock+1.1,x:point.x,y:battleDepth(point.y)-39};
       startCinema('impact');
+      showSkillCutIn(companionName(member),signature.name);
     }
     audio.play('holy');
     return;
@@ -545,6 +565,7 @@ function updateCompanion(dt,slot) {
   if (useSkill) {
     member.mp -= signature.cost;
     slot.skillAt = clock+14;
+    showSkillCutIn(companionName(member),signature.name);
     battle.skillCue = {name:signature.name,color:signature.color,until:clock+1.1,x:point.x,y:battleDepth(point.y)-39};
   } else if (magic) member.mp -= 3;
   audio.play(magic || useSkill ? 'magic' : 'attack');
@@ -611,7 +632,7 @@ function updateActionCat(dt) {
   }
   if (!holy && cat.form === 5) damage += Math.ceil(base * .3);
   battle.catPressure = clock + 1.55;
-  positionalHit(actorPoint('cat'),damage,cat.form >= 4 ? 'magic' : null,foe);
+  positionalHit(actorPoint('cat'),damage,cat.form >= 4 ? 'magic' : null,foe,battleElements[cat.form]);
 }
 
 function resolveHeroStrike() {
@@ -661,6 +682,10 @@ function resolveEnemyStrike(foe) {
     audio.play('holy');
     return;
   }
+  if (strike.effect === 'spell') {
+    audio.play('magic');
+    if (unit.boss) showSkillCutIn(unit.name,strike.label,{enemy:unit});
+  }
   for (const slot of battle.members) hurtCompanion(strike,slot);
   if (joined && cat.hp && clock >= battle.catDodge && strikeContains(strike,actorPoint('cat'),arenaCat.radius)) {
     const cap = unit.trial !== undefined ? .26 : unit.boss ? .19 : .105;
@@ -687,6 +712,9 @@ function resolveEnemyStrike(foe) {
   if (strikeContains(strike,actorPoint('hero'),arenaHero.radius) &&
       (strike.wave || strike.effect === 'spell' || jumpHeight < 18)) hurtActionHero(strike.power,strike);
   if (paused || foe.state !== 'active') return;
+  if (unit.boss && !strike.repeat && ['slow','stomp','wave'].includes(strike.kind)) {
+    foe.exposedUntil = clock+1.35;
+  }
   if (strike.kind === 'rush') moveArena(foe.key,strike.direction.x,strike.direction.y,18,[heroBlocker(),...groupBlockers(foe)]);
   if (strike.repeat) {
     const point = actorPoint(foe.key);

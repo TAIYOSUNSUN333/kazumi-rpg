@@ -92,6 +92,7 @@ class GameAudio {
     this.recording = '01';
     this.recordingStatus = new Map();
     this.recordingChecks = new Map();
+    this.preparedRecordings = new Map();
     this.step = 0;
   }
 
@@ -135,15 +136,48 @@ class GameAudio {
     this.sfx?.gain.setTargetAtTime(effects, now, .035);
   }
 
-  setTrack(track, recording = null) {
-    if (!scores[track] || this.track === track && this.recording === recording) return;
-    if (this.recording !== recording) this.interlude = null;
+  setTrack(track, recording = null, immediate = false) {
+    if (!scores[track] || !immediate && this.track === track && this.recording === recording) return;
+    if (this.recording !== recording || immediate) this.interlude = null;
     this.track = track;
     this.recording = recording;
-    if (!this.previewId && !this.interlude) this.selectMusic(track,recording);
+    if (!this.previewId && !this.interlude) this.selectMusic(track,recording,immediate);
+  }
+
+  rememberRecording(id,buffer) {
+    if (!['06','07','08','09','10','11','12','13','27','28'].includes(id)) return;
+    const size = entry=>entry.length*entry.numberOfChannels*4;
+    const budget = 128*1024*1024;
+    if (size(buffer) > budget) return;
+    this.preparedRecordings.delete(id);
+    this.preparedRecordings.set(id,buffer);
+    let used = [...this.preparedRecordings.values()].reduce((total,entry)=>total+size(entry),0);
+    for (const [old,entry] of this.preparedRecordings) {
+      if (used <= budget) break;
+      this.preparedRecordings.delete(old);
+      used -= size(entry);
+    }
+  }
+
+  primeRecording(id) {
+    if (!this.context || !id || this.playingId === id || this.musicRequest?.id === id ||
+        this.preparedRecordings.has(id) || this.preparation?.id === id) return;
+    if (['missing','unreadable'].includes(this.recordingStatus.get(id))) return;
+    this.preparation?.controller.abort();
+    const controller = new AbortController();
+    const preparation = this.preparation = {id,controller};
+    const timeout = setTimeout(()=>controller.abort(),12000);
+    preparation.result = this.decodeRecording(id,controller.signal).then(buffer=>{
+      if (buffer && !controller.signal.aborted) this.rememberRecording(id,buffer);
+      return controller.signal.aborted ? null : buffer;
+    }).finally(()=>{
+      clearTimeout(timeout);
+      if (this.preparation === preparation) this.preparation = null;
+    });
   }
 
   async checkRecording(id, refresh = false) {
+    if (refresh) this.preparedRecordings.delete(id);
     const status = this.recordingStatus.get(id);
     if (!refresh && status && status !== 'unknown') return status;
     if (this.recordingChecks.has(id)) return this.recordingChecks.get(id);
@@ -167,32 +201,44 @@ class GameAudio {
 
   async decodeRecording(id, signal) {
     try {
-      if (await this.checkRecording(id) !== 'registered' || signal.aborted) return null;
-      const response = await fetch(recordingURL(id),{cache:'no-cache',signal});
+      const response = await fetch(recordingURL(id),{signal});
+      if (response.status === 404 || response.status === 410) this.recordingStatus.set(id,'missing');
       if (!response.ok) return null;
-      return await this.context.decodeAudioData(await response.arrayBuffer());
+      const mime = response.headers.get('content-type') || '';
+      if (!mime.startsWith('audio/') && !mime.startsWith('application/octet-stream')) {
+        this.recordingStatus.set(id,'missing');
+        return null;
+      }
+      const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
+      if (!signal.aborted) this.recordingStatus.set(id,'registered');
+      return buffer;
     } catch (error) {
       if (!signal.aborted && error.name === 'EncodingError') this.recordingStatus.set(id,'unreadable');
       return null;
     }
   }
 
-  async selectMusic(track,id) {
+  async selectMusic(track,id,immediate = false) {
     if (!this.context) return false;
     if (this.musicRequest?.id === id) {
       // Different synthesized scores can share one recording.
       this.musicRequest.track = track;
-      if (this.synthTrack) this.startScore(track);
+      if (this.synthTrack || immediate) this.startScore(track,immediate);
       return this.musicRequest.result;
     }
     this.musicRequest?.controller.abort();
     this.musicRequest = null;
-    if (id && this.playingId === id) return true;
+    if (id && this.playingId === id && !immediate) return true;
+    const ready = this.preparedRecordings.get(id);
+    if (ready) {
+      this.rememberRecording(id,ready);
+      return this.playRecording(id,ready,immediate);
+    }
     const status = this.recordingStatus.get(id);
-    if (!this.playingId || !id || status === 'missing' || status === 'unreadable') this.startScore(track);
+    if (immediate || !this.playingId || !id || status === 'missing' || status === 'unreadable') this.startScore(track,immediate);
     if (!id || status === 'missing' || status === 'unreadable') return false;
     const controller = new AbortController();
-    const request = this.musicRequest = {id,track,controller};
+    const request = this.musicRequest = {id,track,controller,immediate};
     request.result = this.loadMusic(request);
     return request.result;
   }
@@ -211,7 +257,8 @@ class GameAudio {
       },12000);
       signal.addEventListener('abort', () => resolve(null), {once:true});
     });
-    const buffer = await Promise.race([this.decodeRecording(id,signal),deadline]);
+    const pending = this.preparation?.id === id ? this.preparation.result : this.decodeRecording(id,signal);
+    const buffer = await Promise.race([pending,deadline]);
     clearTimeout(fallback);
     clearTimeout(timeout);
     if (this.musicRequest !== request) return false;
@@ -220,11 +267,16 @@ class GameAudio {
       this.startScore(request.track);
       return false;
     }
+    this.rememberRecording(id,buffer);
+    return this.playRecording(id,buffer,request.immediate);
+  }
+
+  playRecording(id,buffer,immediate) {
     const now = this.context.currentTime;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.loop = bgmById.get(id).loop;
-    source.connect(this.musicBus(source));
+    source.connect(this.musicBus(source,immediate));
     this.playingId = id;
     this.synthTrack = null;
     source.addEventListener('ended', () => {
@@ -237,6 +289,21 @@ class GameAudio {
     return true;
   }
 
+  bossWarning(tier) {
+    if (this.context?.state !== 'running') return;
+    this.musicRequest?.controller.abort();
+    this.musicRequest = null;
+    this.interlude = null;
+    const now = this.context.currentTime;
+    if (this.music) this.fadeGain(this.music.gain,0,now,1.3);
+    const count = tier > 1 ? 3 : 2;
+    for (let beat=0;beat<count;beat++) {
+      const time = now+beat*.75;
+      this.note(37-tier*2,time,.62,.13,'trombone',this.sfx);
+      this.note(44-tier*2,time+.05,.48,.075,'cello',this.sfx);
+    }
+  }
+
   fadeGain(parameter, target, time, duration) {
     if (parameter.cancelAndHoldAtTime) parameter.cancelAndHoldAtTime(time);
     else {
@@ -247,31 +314,33 @@ class GameAudio {
     parameter.linearRampToValueAtTime(target,time+duration);
   }
 
-  musicBus(source = null) {
+  musicBus(source = null, immediate = false) {
     const now = this.context.currentTime;
     const previous = this.music;
-    this.musicFadeDelay = previous ? .20 : 0;
+    this.musicFadeDelay = previous && !immediate ? .20 : 0;
     if (previous) {
-      this.fadeGain(previous.gain,0,now,this.musicFadeDelay);
-      this.recordingSource?.stop(now+this.musicFadeDelay);
+      const fadeOut = immediate ? .18 : this.musicFadeDelay;
+      this.fadeGain(previous.gain,0,now,fadeOut);
+      this.recordingSource?.stop(now+fadeOut);
       setTimeout(()=>previous.disconnect(),650);
     }
     this.music = this.context.createGain();
     this.music.gain.setValueAtTime(0, now);
     this.music.gain.setValueAtTime(0, now + this.musicFadeDelay);
-    this.music.gain.linearRampToValueAtTime(1, now + this.musicFadeDelay + .22);
+    this.music.gain.linearRampToValueAtTime(1,now+this.musicFadeDelay+(immediate ? .012 : .22));
     this.music.connect(this.bgm);
     this.recordingSource = source;
     return this.music;
   }
 
-  startScore(track) {
-    if (track === this.synthTrack) return;
-    this.musicBus();
+  startScore(track, immediate = false) {
+    if (track === this.synthTrack && !immediate) return;
+    this.musicBus(null,immediate);
     this.playingId = null;
     this.synthTrack = track;
     this.step = 0;
-    this.next = this.context.currentTime + this.musicFadeDelay + .025;
+    this.next = this.context.currentTime+this.musicFadeDelay+(immediate ? .004 : .025);
+    if (immediate) this.schedule();
   }
 
   refreshRecording() {
@@ -292,20 +361,28 @@ class GameAudio {
     this.selectMusic(this.track,this.recording);
   }
 
-  async waitForRecording(id) {
+  async waitForRecording(id, maxSeconds = null) {
     const played = await this.selectMusic(this.track,id);
     if (!played || this.playingId !== id) return;
     const source = this.recordingSource;
     if (source && !source.loop) {
-      await new Promise(resolve => source.addEventListener('ended',resolve,{once:true}));
+      await new Promise(resolve=>{
+        const end = () => {
+          clearTimeout(timeout);
+          source.removeEventListener('ended',end);
+          resolve();
+        };
+        const timeout = maxSeconds === null ? null : setTimeout(end,maxSeconds*1000);
+        source.addEventListener('ended',end,{once:true});
+      });
     }
   }
 
-  async playInterlude(id) {
+  async playInterlude(id, maxSeconds = null) {
     if (this.previewId || !this.context) return;
     if (this.playingId === id && !this.recordingSource) this.playingId = null;
     const request = this.interlude = {};
-    await this.waitForRecording(id);
+    await this.waitForRecording(id,maxSeconds);
     if (this.interlude !== request) return;
     this.interlude = null;
     this.selectMusic(this.track,this.recording);

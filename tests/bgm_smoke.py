@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
 
     def serve_mp3(route):
         method = route.request.method
-        name = route.request.url.rsplit('/', 1)[-1]
+        name = route.request.url.rsplit('/', 1)[-1].split('?',1)[0]
         requests.append((method, name))
         if name == 'bgm_08.mp3':
             route.fulfill(status=200, content_type='text/html', body='Fallback HTML')
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('KAZUMI_CHROMIUM'))
     context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True,
                                   is_mobile=True, service_workers='block')
-    context.route('**/assets/bgm/*.mp3', serve_mp3)
+    context.route('**/assets/bgm/*.mp3*', serve_mp3)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -43,10 +43,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.locator('#panel-title').tap()
     page.wait_for_function('audio.playingId === "01" && audio.recordingSource.loop')
     assert {name for _, name in requests} == {'bgm_01.mp3'}
-    for number, label in enumerate(('はじめから','ソソとの思い出','戸口を調べる','旅支度をする'), 2):
-        button(label).tap()
+    button('はじめから').tap()
+    page.wait_for_function('audio.playingId === "02" && !audio.recordingSource.loop')
+    for number, act in [(3,1),(4,3),(5,4)]:
+        page.evaluate('(act) => { openingState.scene = openingScenes.findIndex(scene => scene.act === act); renderOpening(); }',act)
         page.wait_for_function(f'audio.playingId === "{number:02}" && !audio.recordingSource.loop')
-    button('街道へ出る').tap()
+    button('プロローグをスキップ').tap()
+    button('第1章へ').tap()
     page.wait_for_function('audio.playingId === "13"')
     page.evaluate('openMenu()')
     button('装備').tap()

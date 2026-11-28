@@ -5,17 +5,15 @@ with sync_playwright() as pw:
   browser=pw.chromium.launch(executable_path=os.getenv('KAZUMI_CHROMIUM'))
   page=browser.new_page(viewport={'width':844,'height':390},has_touch=True,is_mobile=True,service_workers='block')
   # The BGM suite covers end-of-track gating; this test covers story progression.
-  page.route('**/assets/bgm/bgm_30.mp3', lambda route: route.fulfill(status=404))
+  page.route('**/assets/bgm/bgm_30.mp3*', lambda route: route.fulfill(status=404))
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
   page.add_init_script("localStorage.setItem('kazumi-battle-style', JSON.stringify('command'))")
   page.goto(os.getenv('KAZUMI_TEST_URL', 'http://127.0.0.1:3009/'))
   buttons=lambda n: page.get_by_role('button',name=n,exact=True)
   buttons('はじめから').tap()
-  buttons('ソソとの思い出').tap()
-  buttons('戸口を調べる').tap()
-  buttons('旅支度をする').tap()
-  buttons('街道へ出る').tap()
+  buttons('プロローグをスキップ').tap()
+  buttons('第1章へ').tap()
   result=page.evaluate('''() => {
     Math.random=()=>.5;
     const forms=new Map(), losses={};

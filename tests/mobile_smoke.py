@@ -13,10 +13,8 @@ def button(page, name):
 def start(page):
     page.goto(URL, wait_until='load')
     button(page, 'はじめから').tap()
-    button(page, 'ソソとの思い出').tap()
-    button(page, '戸口を調べる').tap()
-    button(page, '旅支度をする').tap()
-    button(page, '街道へ出る').tap()
+    button(page, 'プロローグをスキップ').tap()
+    button(page, '第1章へ').tap()
     page.wait_for_function('mode === "field"')
 
 
@@ -140,7 +138,7 @@ def battle_and_party(page):
     button(page, '逃げる').tap()
     assert page.evaluate('!battle && player.x===10*span+880')
     page.reload(wait_until='load')
-    button(page, '冒険を再開').tap()
+    button(page, 'つづきから').tap()
     assert page.evaluate('activeCompanions().length===6 && humans().length===2 && joined && readAdventure().version===11')
 
 
@@ -175,7 +173,7 @@ def pwa(context, page):
     assert manifest['display'] == 'standalone'
     context.set_offline(True)
     page.reload(wait_until='load')
-    button(page, '冒険を再開').tap()
+    button(page, 'つづきから').tap()
     assert page.evaluate('readAdventure().version === 11 && activeCompanions().length === 6')
     context.set_offline(False)
 

@@ -51,7 +51,7 @@ function commandFoe(slot, side) {
   const y = slot.leader ? 235 : slot.summoned ? 159+slot.depth*19 : 190+Math.floor((index-1)/5)*25+slot.depth*9;
   return {id:'foe'+index,name:slot.leader || slot.summoned ? foe.name : slot.profile.name+' '+index+'・'+foe.name,
     x:320+side*(x-320),y,guarding:false,status:null,hitUntil:0,enemy:foe,enemySlot:slot,
-    stats:()=>({unit:foe,max:foe.max,maxMP:slot.profile.mp,atk:foe.power,def:foe.defense,
+    stats:()=>({unit:foe,max:foe.max,maxMP:slot.profile.mp,atk:foe.power*.81,def:foe.defense,
       speed:foe.speed*1.38,element:foeElement(slot),weakness:oppositeElement[foeElement(slot)]})};
 }
 
@@ -81,16 +81,16 @@ function enemyCommand(actor, turn, target) {
     if (reservesRemaining(battle.group) && !slot.fleeReady) return {name:'仲間を呼ぶ',cost:0,motion:'call',target:actor};
     if (slot.mark < .58 && !reservesRemaining(battle.group)) return {name:'逃げ出す',cost:0,motion:'flee',target:actor};
   }
-  if (slot.type === 'guard' && (turn.round+slot.index)%3 === 0) {
+  if ((slot.type === 'guard' || enemy.boss && phase > 1) && (turn.round+slot.index)%4 === 0) {
     return {name:'盾を構える',cost:0,motion:'guard',target:actor};
   }
-  if (slot.mp > 0 && (slot.type === 'mage' || enemy.boss && turn.round%4 === 0)) {
-    const element = actor.stats().element === '無' ? '炎' : actor.stats().element;
-    return {...turnAttack(enemy.boss ? '必殺・星蝕の陣' : '術師の魔弾',enemy.boss ? 1.55 : 1.05,element,1,
-      enemy.boss ? 'limit' : 'magic',element === '炎' ? 'burn' : 'chill'),all:enemy.boss && phase >= 2};
+  if ((slot.type === 'mage' && slot.mp > 0) || enemy.boss && turn.round%3 === 0) {
+    const element = spellElement(slot);
+    return {...turnAttack(element + (enemy.boss ? '・星蝕の陣' : 'の魔弾'),
+      enemy.boss ? (phase >= 2 ? .94 : 1.23) : 1.05,element,enemy.boss ? 0 : 1,'magic',enemyStatusByElement[element]),
+      all:enemy.boss && phase >= 2, opensGuard:enemy.boss, bossSignature:enemy.boss};
   }
-  const bossMoves = enemy.pattern || (isFinalBoss(enemy) ? finalSequences[phase-1] :
-    enemy.rank === 'mid' ? midSequence : bossPatterns[enemy.chapter%bossPatterns.length]);
+  const bossMoves = enemy.boss ? enemyPhaseSequence(enemy) : [];
   const kind = enemy.boss ? bossMoves[(turn.round-1)%bossMoves.length] :
     slot.type === 'flanker' && turn.round%2 ? 'rush' : 'bite';
   const move = arenaAttacks[kind];
@@ -100,8 +100,8 @@ function enemyCommand(actor, turn, target) {
   return {...turnAttack(linked ? '十字連携' : move.label,
     (1+move.extra*.053+(phase-1)*.095)*(linked ? 1.17 : slot.leader ? 1 : .86),element,0,
     magic ? 'magic' : kind === 'stomp' ? 'quake' : kind === 'rush' ? 'leap' : 'strike',
-    magic ? ({炎:'burn',氷:'chill',雷:'chill',闇:'blind'})[element] : null),
-    all:kind === 'stomp' || magic && (phase === 3 || enemy.trial !== undefined),target};
+    magic ? enemyStatusByElement[element] : null),
+    all:kind === 'stomp' || magic && (phase === 3 || enemy.trial !== undefined),opensGuard:enemy.boss && ['slow','stomp','wave'].includes(kind),target};
 }
 
 function commandMoves(actor, group) {
@@ -307,7 +307,14 @@ function plannedEnemyActions(turn) {
     return {actor,move,target:move.target || target,weight};
   });
   const slots = battle.group.rule.slots;
-  return plans.sort((a,b)=>b.weight-a.weight).slice(0,slots);
+  const selected = plans.sort((a,b)=>b.weight-a.weight).slice(0,slots);
+  const flanker = selected.find(plan=>plan.move.name === '十字連携');
+  const partner = flanker && selected.find(plan=>plan !== flanker && !plan.move.all && plan.move.motion === 'strike');
+  if (partner) {
+    partner.target = flanker.target;
+    partner.move = {...partner.move,name:'十字連携・追撃',power:partner.move.power*1.17};
+  }
+  return selected;
 }
 
 function startCommandRound() {
@@ -383,6 +390,7 @@ function resolveCommand(action) {
     return;
   }
   if (move.motion === 'guard') {
+    if (actor.id === 'hero') source.unit.mp = Math.min(source.maxMP,source.unit.mp+2);
     if (actor.id === 'cat') {
       source.unit.mp = Math.min(source.maxMP,source.unit.mp + Math.ceil(source.maxMP * .06));
     }
@@ -410,7 +418,12 @@ function resolveCommand(action) {
     turn.limitReady ??= {};
     turn.limitReady[actor.id] = turn.round + 4;
     startCinema('impact');
+    showSkillCutIn(actor.name,move.name,{partner:move.link});
   }
+  if (move.bossSignature) {
+    showSkillCutIn(actor.name,move.name,{enemy:actor.enemy});
+  }
+  if (move.opensGuard) actor.exposedRound = turn.round+1;
   for (const target of targets) {
     if (!target || !commandAlive(target)) continue;
     if (move.motion === 'heal') {
@@ -446,7 +459,7 @@ function attackCommandTarget(turn, actor, target, move) {
   }
   const attack = actor.stats(), defend = target.stats();
   const magic = ['magic','limit'].includes(move.motion);
-  const dodgeBonus = target.enemySlot?.type === 'flanker' ? .055 : 0;
+  const dodgeBonus = target.enemySlot?.type === 'flanker' ? .10 : 0;
   const miss = move.motion === 'limit' || move.all ? 0 :
     Math.min(.26, .035 + dodgeBonus + Math.max(0,commandSpeed(target) - commandSpeed(actor)) * .0007) +
     (actor.status?.type === 'blind' ? .18 : 0);
@@ -459,16 +472,22 @@ function attackCommandTarget(turn, actor, target, move) {
   const critical = !magic && Math.random() < .08;
   const guard = target.guarding ? target.id === 'hero' && shieldEquipped ? .31 : .37 : 1;
   let power = attack.atk * move.power + (move.link && cat.hp ? catForm().atk * 1.9 : 0);
-  if (actor.enemy && target.id === 'cat') power *= actor.enemy.trial !== undefined ? 158 : actor.enemy.boss ? 112 : 76;
+  if (actor.enemy && target.id === 'cat') power *= actor.enemy.trial !== undefined ? 158 : actor.enemy.boss ? 76 : 58;
   const armor = Math.min(power * .55, defend.def * (magic ? .35 : .64));
   let damage = Math.max(1, Math.ceil((power - armor) * (weak ? 1.45 : resist ? .60 : 1) * (critical ? 1.55 : 1) * guard));
-  if (move.sweep && target.enemy && !target.enemy.boss) damage = Math.max(damage,defend.unit.hp);
-  if (target.enemy?.boss) {
-    const cap = target.enemy.trial !== undefined ? .11 : .24;
-    damage = Math.min(Math.max(8, Math.ceil(defend.max * cap)), damage);
+  if (move.sweep && target.enemy && !target.enemy.boss) damage = Math.max(damage,Math.ceil(defend.max*.38));
+  if (target.enemySlot) {
+    const exposed = weak || (!target.guarding && (target.exposedRound ?? 0) >= turn.round) || move.link;
+    const adaptation = bossOpening(target.enemySlot,move.element+' '+move.motion,exposed);
+    if (adaptation < .65) commandNumber(target,'見切り','#b6c9ec');
+    damage = Math.floor(damage*adaptation);
+    if (move.link) damage = Math.ceil(damage*1.12);
+  }
+  if (actor.enemy && target.id === 'hero' && move.all) {
+    damage = Math.min(damage,Math.max(1,Math.ceil(defend.max*.16*guard)));
   }
   if (actor.enemy && target.id === 'cat') {
-    const threshold = actor.enemy.trial !== undefined ? .34 : actor.enemy.boss ? .24 : .16;
+    const threshold = actor.enemy.trial !== undefined ? .26 : actor.enemy.boss ? .14 : .11;
     damage = Math.min(damage,Math.max(1,Math.ceil(defend.max * threshold * guard)));
   }
   if (move.status && !target.guarding && !resist && Math.random() < (weak ? .78 : .43)) {
@@ -480,8 +499,9 @@ function attackCommandTarget(turn, actor, target, move) {
     audio.play('quake');
   }
   const tag = [target.enemySlot?.ward ? '結界' : '',weak ? '弱点' : resist ? '耐性' : '', critical ? '会心' : '', target.guarding ? '防御' : ''].filter(Boolean).join('・');
-  damageCommandActor(turn,target,damage,tag);
-  if (target.guarding && target.enemySlot?.type === 'guard' && commandAlive(target) && !magic &&
+  const exposed = weak || (!target.guarding && (target.exposedRound ?? 0) >= turn.round) || move.link;
+  damageCommandActor(turn,target,damage,tag,exposed);
+  if (target.guarding && (target.enemySlot?.type === 'guard' || target.enemy?.boss) && commandAlive(target) && !magic &&
       !turn.countered.has(target)) {
     turn.countered.add(target);
     turn.queue.unshift({actor:target,move:turnAttack('盾返し',.60),target:actor});
@@ -489,18 +509,28 @@ function attackCommandTarget(turn, actor, target, move) {
   audio.play('hit');
 }
 
-function damageCommandActor(turn, target, damage, tag) {
+function damageCommandActor(turn, target, damage, tag, exposed = false) {
   const {unit,max} = target.stats();
   const phase = target.enemy ? foePhase(unit) : 0;
-  const applied = target.enemySlot ? damageEnemySlot(target.enemySlot,damage) : Math.min(unit.hp,damage);
+  const applied = target.enemySlot ? damageEnemySlot(target.enemySlot,limitBossBurst(target.enemySlot,damage,exposed)) : Math.min(unit.hp,damage);
   if (!target.enemySlot) unit.hp -= applied;
   target.hitUntil = clock+.28;
   commandNumber(target,(tag ? tag+' ' : '')+applied,target.enemy ? '#ffe89b' : '#ffaaa2');
   if (phase && foePhase(unit) > phase) {
-    battle.body = combatBody(unit);
+    if (target.enemySlot.leader) battle.body = combatBody(unit);
     battle.group.requested = true;
     turn.log = unit.name+'が第'+foePhase(unit)+'形態へ変身！';
-    audio.play('encounter');
+    target.status = null;
+    target.enemySlot.lastTechnique = null;
+    target.exposedRound = turn.round+1;
+    if (joined) cat.hp = Math.min(catForm().hp,cat.hp+Math.ceil(catForm().hp*.22));
+    if (target.enemySlot.leader && player.hp) {
+      player.hp = Math.min(maxHP(),player.hp+Math.ceil(maxHP()*.15));
+      player.mp = Math.min(maxMP(),player.mp+Math.ceil(maxMP()*.08));
+    }
+    startCinema('transformation');
+    audio.play('quake');
+    audio.play('seal');
   }
   if (target.id === 'cat' && cat.hp > 0) {
     const next = awakening[cat.form + 1];

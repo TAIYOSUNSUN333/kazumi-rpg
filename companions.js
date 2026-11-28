@@ -127,6 +127,55 @@ function remember(member, event) {
   if (member.history.length > 50) member.history.shift();
 }
 
+const companionStories = {
+  一郎:['青森の鍛冶場','包丁の研ぎ直し','立派な剣より、帰る人を待つ灯りを守りたい。',
+    '昔、父の包丁を研ぎすぎて刃を欠いた。父は怒らず、欠けた刃で林檎をむいてくれた。あの不格好な林檎が、俺にはいちばんうまかった。'],
+  恵美ちゃん:['青森の診療所','薬草の押し葉','だれかが痛いと言える場所をつくりたい。',
+    '冬に薬草を届けに行くと、薬はいいから話し相手が欲しいって。帰るころには、痛いのは腰より一人でいることだって教えてくれたの。'],
+  タク:['北の街道','風向きの記録','道を決めるのは地図を描いた人より、歩く人であってほしい。',
+    '旅に出た日、台風で地図が千切れた。拾い集めたら、まるで別の道に見えたよ。それ以来、寄り道は地図のまちがいだと思わない。'],
+  クルミ:['桜並木の老樹','光る小石集め','声を出さない仲間のそばにいる。',
+    'クルミは小さな青い石を足もとへ置いた。見上げると、巣から初めて飛んだときのように翼を広げ、明るいほうへ顔を向けた。']
+};
+function companionStory(name) {
+  if (companionStories[name]) return companionStories[name];
+  const region = prefectures.find(place=>place.companion === name);
+  if (!region) return null;
+  return [region.name,region.specialty+'の来歴を調べる',region.sight+'へ通じる道を次の旅人に残したい。',
+    region.sight+'の帰り、道に迷った旅人と'+region.dish+'を分けたことがある。夕暮れまで話していたら、知らない相手にも、自分の故郷に似た場所があるとわかった。'];
+}
+
+const companionArtIndex = new Map([['一郎',0],['恵美ちゃん',1],['タク',2],['クルミ',3]]);
+let arrivalTimer = 0;
+function companionStandingArt(name) {
+  const figure = document.createElement('div');
+  figure.className = 'companion-standing';
+  figure.setAttribute('role','img');
+  figure.setAttribute('aria-label',name+'の全身');
+  if (companionArtIndex.has(name)) figure.dataset.art = companionArtIndex.get(name);
+  else {
+    const art = document.createElement('canvas');
+    art.width = 46;
+    art.height = 48;
+    art.getContext('2d').drawImage(personArt(name,0),0,0);
+    figure.append(art);
+  }
+  return figure;
+}
+
+function showCompanionArrival(member) {
+  const card = $('companion-arrival');
+  clearTimeout(arrivalTimer);
+  const name = companionName(member);
+  const title = document.createElement('strong');
+  title.textContent = name+'が旅に加わった';
+  card.replaceChildren(companionStandingArt(member.name),title);
+  card.hidden = false;
+  audio.play('stoneReward');
+  audio.playInterlude('21');
+  arrivalTimer = setTimeout(()=>{ card.hidden = true; },3900);
+}
+
 function recruitment(npc, onBack = resume) {
   const {track,recording} = audio;
   audio.setTrack('tavern','17');
@@ -142,6 +191,8 @@ function recruitment(npc, onBack = resume) {
     '得意武器 ' + profile.weapon + '　属性 ' + profile.element + '　相性 ' + profile.fit,
     'HP ' + companionHP(candidate) + '　MP ' + companionMP(candidate),
     '得意技 ' + profile.skill + '　攻撃 ' + companionPower(candidate)];
+  const story = companionStory(npc.name);
+  if (story) lines.push('出身 '+story[0]+'　趣味 '+story[1],story[2]);
   const signature = companionLimit(candidate);
   if (signature) lines.push('習得済みの必殺技 ' + signature.name);
   if (profile.recruitCue) lines.push(profile.recruitCue === 'mythic' ? '神話級' : '伝説級');
@@ -175,8 +226,10 @@ function recruitment(npc, onBack = resume) {
       remember(member,'加入');
       save();
       back();
+      if (!record) showCompanionArrival(member);
     }],['いいえ',back]
-  ]);
+  ],{name:npc.name});
+  $('panel-body').prepend(companionStandingArt(npc.name));
 }
 
 const nearTavern = () => interior?.site.kind === 'tavern' && !siteAvailability(interior.site);
@@ -232,8 +285,10 @@ function companionOptions(member,back,remote) {
         save();
       }
       audio.setTrack(audio.track,'21');
-      panel(name,[name + '「' + (profile.fit < 0 ? '歩く速さは違うけれど、一緒なら知らない景色が見えてくるね。' :
-        'ここで見た景色を、次の旅先でも思い出しそうだね。') + '」'],[['戻る',() => { audio.setTrack('tavern','17'); companionOptions(member,back,remote); }]]);
+      const story = companionStory(member.name);
+      const episode = story && member.trust >= 4 ? story[3] : null;
+      panel(name,[episode || (name + '「' + (profile.fit < 0 ? '歩く速さは違うけれど、一緒なら知らない景色が見えてくるね。' :
+        'ここで見た景色を、次の旅先でも思い出しそうだね。') + '」')],[['戻る',() => { audio.setTrack('tavern','17'); companionOptions(member,back,remote); }]],{name});
     }],['隊列の先頭へ',() => {
       player.party = [member.name,...player.party.filter(name => name !== member.name)];
       save();

@@ -13,10 +13,8 @@ def button(page,name):
 def begin(page):
     page.goto(URL)
     button(page,'はじめから').tap()
-    button(page,'ソソとの思い出').tap()
-    button(page,'戸口を調べる').tap()
-    button(page,'旅支度をする').tap()
-    button(page,'街道へ出る').tap()
+    button(page,'プロローグをスキップ').tap()
+    button(page,'第1章へ').tap()
 
 
 def formations(page):
@@ -68,6 +66,10 @@ def action_group(page):
       return target.unit.hp<previous && group.source.hp===source && battle.enemy.hp===battle.enemy.max;
     }''')
     page.evaluate("actionThinkOfSoso()")
+    assert page.evaluate('battle && battle.enemy.hp > battle.enemy.max*.5 && battle.enemy.hp < battle.enemy.max')
+    page.evaluate('''() => {
+      for (const foe of livingEnemies(battle.group)) hurtActionEnemy(foe,foe.unit.hp);
+    }''')
     assert page.evaluate('battle && !battle.enemy.hp && battle.group.source.hp>0')
     page.evaluate('update(.05)')
     assert page.evaluate('mode==="battle" && livingEnemies(battle.group).length>0')
@@ -265,7 +267,7 @@ def inn_party(page,size):
         !member.fatigue) && readAdventure().town.room===null''')
     if size == 8:
         page.reload()
-        button(page,'冒険を再開').tap()
+        button(page,'つづきから').tap()
         assert page.evaluate('facilityGuests().length===8 && !innPending && player.gold===88')
 
 

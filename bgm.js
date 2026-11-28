@@ -39,7 +39,9 @@ const bgmCatalog = bgmScenes.map((scene,index) => {
 const bgmById = new Map(bgmCatalog.map(item => [item.id,item]));
 
 function recordingURL(id) {
-  return new URL('./assets/bgm/'+bgmById.get(id).file,document.baseURI);
+  const url = new URL('./assets/bgm/'+bgmById.get(id).file,document.baseURI);
+  url.searchParams.set('v',document.getElementById('game')?.dataset.assetRevision || 'intro-20261128');
+  return url;
 }
 
 function openSoundTest() {

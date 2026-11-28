@@ -31,13 +31,17 @@
   <script defer src="summons.js"></script>
   <script defer src="market.js"></script>
   <script defer src="family.js"></script>
+  <script defer src="boss-intro.js"></script>
+  <script defer src="prologue.js"></script>
+  <script defer src="road-story.js"></script>
   <script defer src="game.js"></script>
   <script defer src="lodging-render.js"></script>
   <script defer src="action-render.js"></script>
   <script defer src="render.js"></script>
 </head>
 <body>
-  <main id="game" data-release="">
+  <main id="game" data-release="" data-asset-revision="intro-20261128">
+    <div id="opening-art" aria-hidden="true" hidden><div id="opening-cast"></div><div class="opening-weather"></div></div>
     <canvas id="scene" width="640" height="360" aria-label="一美の冒険"></canvas>
     <header id="hud" hidden>
       <div id="vitals"></div>
@@ -46,6 +50,7 @@
     </header>
     <div id="town-clock" aria-label="ゲーム内時刻" hidden></div>
     <p id="message" role="status" aria-live="polite"></p>
+    <aside id="companion-arrival" role="status" hidden></aside>
     <div id="place-title" role="status" hidden></div>
     <nav id="menu" aria-label="メニュー">
       <button id="pause" aria-label="メニュー" aria-controls="panel" aria-expanded="false" hidden>
@@ -107,6 +112,16 @@
       <button id="stay-skip">宿泊演出をスキップ</button>
     </aside>
     <div id="quiz-flash" aria-hidden="true"></div>
+    <aside id="skill-cut-in" role="status" aria-atomic="true" hidden>
+      <div id="skill-cut-in-art" aria-hidden="true"></div>
+      <div><span id="skill-cut-in-who"></span><strong id="skill-cut-in-name"></strong></div>
+    </aside>
+    <section id="boss-warning" role="status" aria-atomic="true" hidden>
+      <div class="boss-warning-plate">
+        <canvas id="boss-warning-art" width="240" height="162" aria-hidden="true" hidden></canvas>
+        <strong id="boss-warning-label"></strong><span id="boss-warning-detail"></span>
+      </div>
+    </section>
     <div id="fade" aria-hidden="true"></div>
     <div id="level" aria-hidden="true"></div>
   </main>

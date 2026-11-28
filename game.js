@@ -95,7 +95,7 @@ function save(explicit = false) {
   if (trialVitals) return false;
   const previous = readAdventure();
   const snapshot = {
-    version: 11, family, bathPending, pack, shieldOwned, shieldEquipped, stage:stageSnapshot(), stones:stoneSnapshot(), actionEquipment:{slashBase,armorBase,shotGear}, trailCaches:[...trailCaches], inn:innSnapshot(), tourism: tourismSnapshot(), town: townSnapshot(), x: player.x, y: player.y, hp: player.hp, mp: player.mp,
+    version: 11, story:roadStorySnapshot(), family, bathPending, pack, shieldOwned, shieldEquipped, stage:stageSnapshot(), stones:stoneSnapshot(), actionEquipment:{slashBase,armorBase,shotGear}, trailCaches:[...trailCaches], inn:innSnapshot(), tourism: tourismSnapshot(), town: townSnapshot(), x: player.x, y: player.y, hp: player.hp, mp: player.mp,
     xp: player.xp, fatigue:player.fatigue, gold: player.gold, shards: player.shards, herbs: player.herbs,
     weapon: player.weapon, armor: player.armor, party: player.party, companions: [...companions.values()], checkpoint,
     visited: npcs.map(npc => Boolean(npc.visited)), gems: gems.map(gem => gem.on),
@@ -188,6 +188,7 @@ function load(data) {
   }
   loadTowns(data.town);
   restoreFamily(data.family);
+  restoreRoadStory(data.story);
   bathPending = interior?.site.kind === 'bath' && data.bathPending === interior.site.id ? data.bathPending : null;
   loadInn(data.inn);
   loadTourism(data.tourism);
@@ -401,12 +402,14 @@ function setFieldTrack() {
   audio.setTrack(score,score === 'forest' ? '07' : '06');
 }
 
-function panel(title, lines, buttons) {
+function panel(title, lines, buttons, person = null) {
   clearInput();
   paused = true;
   const frame = $('panel');
   frame.dataset.kind = menuActive ? 'menu' : mode === 'title' || mode === 'home' ? 'intro' : 'dialogue';
   frame.hidden = false;
+  $('panel-title').classList.remove('opening-logo');
+  $('panel-title').removeAttribute('aria-label');
   $('panel-title').textContent = title;
   $('panel-body').replaceChildren(...lines.filter(Boolean).map(line => {
     const p = document.createElement('p');
@@ -420,7 +423,7 @@ function panel(title, lines, buttons) {
     } else p.textContent = line;
     return p;
   }));
-  decoratePanel(title);
+  if (!openingState) decoratePanel(title,person);
   $('panel-buttons').replaceChildren(...buttons.map(([label, callback, disabled, icon]) => {
     const button = document.createElement('button');
     button.textContent = label;
@@ -472,35 +475,32 @@ function arriveHome() {
   ], [['旅を振り返る', () => {
     enterField();
     say('ソソは伸びをして、また一美の後をついてきた。');
-  },true]]);
-  const exit = $('panel-buttons').querySelector('button');
-  audio.waitForRecording('30').then(() => { exit.disabled = false; });
+  },true],['その先の暮らし',showRoadFutures,true]]);
+  const endings = [...$('panel-buttons').querySelectorAll('button')];
+  audio.waitForRecording('30').then(() => { for (const button of endings) button.disabled = false; });
 }
 
 function showTitle() {
+  clearOpeningTimer();
+  openingState = null;
+  openingVisual('title');
   const data = readAdventure();
-  const intro = [
-    ['小さな家の朝','02','貧しい暮らしをしている一美の宝物は、古い剣と愛猫ソソ。','ソソとの思い出'],
-    ['ソソとの思い出','03','ふたりは小さな家で、わずかなパンを分け合って暮らしていた。','戸口を調べる'],
-    ['ソソがいない','04','ある朝、戸口にソソの足跡と荷車の跡だけが残っていた。','旅支度をする'],
-    ['冒険への旅立ち','05','一美は剣を手に、ソソを取り戻す旅に出る。','街道へ出る']
-  ];
-  function showIntro(index) {
-    const [title,recording,line,label] = intro[index];
-    audio.setTrack('home',recording);
-    panel(title,[line],[[label,() => {
-      if (index + 1 < intro.length) showIntro(index + 1);
-      else { enterField(); save(); }
-    }]]);
-  }
-  const begin = () => { family = newFamily(townDay()); showIntro(0); };
-  const actions = [['はじめから', () => {
-    if (!data || confirm('保存済みの冒険を上書きしますか？')) {
-      removeAdventure();
-      begin();
+  const draft = data ? null : readOpening();
+  audio.setTrack('title','01');
+  const begin = () => {
+    if (data) {
+      panel('セーブ枠を選んでください',['現在の冒険は保存されています。新しい冒険は空いている枠から始められます。'],[
+        ['セーブ枠を選ぶ',showSaveSlots],['タイトルに戻る',showTitle]
+      ]);
+      return;
     }
-  }]];
-  if (data) actions.unshift(['冒険を再開', () => {
+    if (draft && !confirm('この枠のプロローグを最初から読み直しますか？')) return;
+    startOpening();
+  };
+  const continueAdventure = () => {
+    if (draft) return startOpening(draft);
+    if (!data) return;
+    openingVisual('');
     load(data);
     enterField();
     if (innPending) resumeInn();
@@ -509,12 +509,12 @@ function showTitle() {
       player.hp = 0;
       defeat('一美は倒れた', '石碑の反動で一美は力尽きた。');
     }
-  }]);
-  actions.push(['セーブ枠を選ぶ',showSaveSlots]);
-  panel('一美のスター街道', [
-    '愛猫ソソをさらわれた一美は、やがて47都道府県を巡る旅に出る。',
-    '画面を押したまま指をずらすか、矢印キーで移動。剣を長押しして移動するとダッシュ。下を向いてジャンプボタンを押し続けるとしゃがむ。キーボードはSpaceで剣、Zでジャンプ、Cで魔法、Eで調べる。'
-  ], actions);
+  };
+  panel('一美のスター街道',[],[
+    ['はじめから',begin],['つづきから',continueAdventure,!data && !draft],['セーブ枠を選ぶ',showSaveSlots]
+  ]);
+  $('panel').dataset.kind = 'opening-title';
+  useOpeningLogo();
   const release = $('game').dataset.release;
   if (release) {
     const versionLine = document.createElement('p');
@@ -552,6 +552,7 @@ function settings() {
   reflect();
   $('panel-body').append(sound);
   graphicsSettings();
+  bossWarningSettings();
   const style = document.createElement('select');
   for (const [value,text] of [['action','アクション'],['command','コマンド']]) {
     style.add(new Option(text,value));
@@ -586,7 +587,7 @@ function updateAudio(volume, muted) {
     music:Math.round(audio.musicVolume * 100), effects:Math.round(audio.effectsVolume * 100)});
 }
 function openMenu() {
-  if (innScene || bathScene || doorTransition || quizOpen || shrineDefeated) return;
+  if (innScene || bathScene || doorTransition || quizOpen || shrineDefeated || battle?.intro) return;
   if (battle && (!player.hp || joined && !cat.hp)) return;
   if (mode !== 'field' && mode !== 'battle') return;
   audio.stopPreview();
@@ -599,10 +600,11 @@ function openMenu() {
   if (!battle) actions.push(
     ['アイテム', itemMenu], ['魔法', magicMenu], ['装備', ownedEquipment], ['ステータス', statusMenu],
     ['マップ', travelBook], ['セーブ・ロード', saveMenu], ['酒場', () => tavern(true)],
-    ['石碑手帳', stoneJournal], ['召喚獣図鑑',summonDex], ['設定', settingsMenu]
+    ['旅の物語',showRoadStory], ['石碑手帳', stoneJournal], ['召喚獣図鑑',summonDex], ['設定', settingsMenu]
   );
   if (!battle && (availableAdults().length || Object.keys(family.relationships).length)) actions.push(['恋愛・相性',relationshipMenu]);
   if (!battle) actions.push(['家族',familyMenu],['住宅',housingMenu]);
+  if (!battle && done) actions.push(['その先の暮らし',showRoadFutures]);
   if (!battle && interior) {
     actions.push(['施設の案内', servicePanel, !roomCounterReady()]);
   } else if (!battle) {
@@ -682,13 +684,14 @@ function removeAdventure() {
   try {
     localStorage.removeItem(saveKey);
     localStorage.removeItem(saveKey + '-backup');
+    localStorage.removeItem(openingKey());
   } catch {}
 }
 
 function showSaveSlots() {
   const buttons = [1,2,3].map(slot => {
     const info = readAdventure(slotKey(slot));
-    const data = info ? '第' + (chapterOf(info.x || 0)+1) + '章' : '空き';
+    const data = info ? '第' + (chapterOf(info.x || 0)+1) + '章' : readOpening(slotKey(slot)) ? 'プロローグ' : '空き';
     return ['セーブ枠 '+slot+'　'+data,() => {
       if (storage.write('kazumi-slot',slot)) location.reload();
     },slot === saveSlot];
@@ -1051,7 +1054,7 @@ function swing(charged = false) {
   const chapter = chapterOf(player.x);
   for (const enemy of activeEnemies(chapter)) {
     if (!enemy.hp || !enemyOnField(enemy) || isFinalBoss(enemy)) continue;
-    if (aligned(enemy.x, enemy.y, reach, form.width * .75)) hurtFieldEnemy(enemy,power);
+    if (aligned(enemy.x, enemy.y, reach, form.width * .75)) hurtFieldEnemy(enemy,power,true);
     if (paused) break;
   }
   if (!paused) {
@@ -1088,7 +1091,7 @@ function special() {
   say('ソソを思う！');
   for (const enemy of targets) {
     const power = attackPower() * 5 + 30 + Math.min(player.shards, 36);
-    hurtFieldEnemy(enemy,enemy.boss ? Math.min(Math.ceil(enemy.max*.65),power) : enemy.hp);
+    hurtFieldEnemy(enemy,Math.min(Math.ceil(enemy.max*.42),power));
   }
   save();
 }
@@ -1096,7 +1099,7 @@ function special() {
 function addNumber(text, x, y, color, field = false) {
   numbers.push({text: String(text), x, y, color, field, expires: clock + .7});
 }
-function hurtFieldEnemy(enemy, damage) {
+function hurtFieldEnemy(enemy, damage, sword = false) {
   const protectedEncounter = enemy.boss || ['elite','raid'].includes(encounterKind(enemy));
   if (protectedEncounter) {
     const floor = Math.min(enemy.hp,Math.ceil(enemy.max*.65));
@@ -1104,7 +1107,8 @@ function hurtFieldEnemy(enemy, damage) {
     if (loss > 0) hurtEnemy(enemy,loss);
     return;
   }
-  hurtEnemy(enemy,damage);
+  const fieldDamage = sword ? Math.max(Math.ceil(enemy.max/3),damage*.42) : damage;
+  hurtEnemy(enemy,Math.max(1,Math.round(fieldDamage)));
 }
 
 function hurtEnemy(enemy, damage) {
@@ -1144,12 +1148,17 @@ function hurtEnemy(enemy, damage) {
   }
   const oldLevel = level();
   const reinforcementsDefeated = battle?.group.members.filter(foe=>!foe.leader && !foe.summoned && foe.state === 'defeated').length ?? 0;
-  const xp = (enemy.boss ? 44 : 7) + enemy.chapter * (enemy.boss ? 4 : 2) + reinforcementsDefeated * (4 + enemy.chapter);
-  const gold = (enemy.boss ? 32 : 6) + enemy.chapter + reinforcementsDefeated * (3 + Math.floor(enemy.chapter / 2));
+  const kind = battle?.group.kind;
+  const distinction = enemy.boss ? 2 : ['elite','raid'].includes(kind) ? 1 : 0;
+  const bonusXP = distinction * (22 + enemy.chapter * 3);
+  const bonusGold = distinction * (17 + enemy.chapter * 2);
+  const herbs = 1+distinction;
+  const xp = bonusXP + (enemy.boss ? 44 : 7) + enemy.chapter * (enemy.boss ? 4 : 2) + reinforcementsDefeated * (4 + enemy.chapter);
+  const gold = bonusGold + (enemy.boss ? 32 : 6) + enemy.chapter + reinforcementsDefeated * (3 + Math.floor(enemy.chapter / 2));
   player.xp += xp;
   awardCompanion(xp);
   player.gold = Math.min(bankLimit,player.gold+gold);
-  player.herbs = Math.min(10000,player.herbs+1);
+  player.herbs = Math.min(10000,player.herbs+herbs);
   if (battle) {
     battle = null;
     flameBolts = [];
@@ -1165,7 +1174,8 @@ function hurtEnemy(enemy, damage) {
   player.hp = enemy.boss ? maxHP() : Math.min(maxHP(), player.hp + 5);
   player.mp = enemy.boss ? maxMP() : Math.min(maxMP(), player.mp + 4);
   audio.play('victory');
-  say(enemy.name + 'を倒した。経験値 +' + xp + '　' + gold + 'G　薬草 ×1' + (joined ? '。ソソが一美にすり寄った。' : ''));
+  if (distinction) victoryUntil = clock+2.5;
+  say((distinction ? '強敵撃破！　' : '') + enemy.name + 'を倒した。経験値 +' + xp + '　' + gold + 'G　薬草 ×'+herbs + (joined ? '。ソソが一美にすり寄った。' : ''));
   if (level() > oldLevel) {
     player.hp = maxHP();
     player.mp = maxMP();
@@ -1185,18 +1195,21 @@ function hurtEnemy(enemy, damage) {
   }
   if (enemy.rank === 'major' && enemy.chapter === originalFinal) {
     panel('若草山から続く道', [
-      'ヴィットリオが倒れ、空の亀裂が閉じた。だが、まだ遠い土地では地脈が眠ったままだ。',
+      'ヴィットリオ「厳冬に、私は食べ物を均等に分けられなかった。明日を予測できていたなら、あの子は冷たくならずに済んだ」',
+      '一美「私も、間に合わない日があった。けれど帰る場所まであなたが決めたら、誰に鈴を鳴らせばいいの」',
+      '空の亀裂は閉じた。だが、まだ遠い土地では地脈が眠ったままだ。',
       '一美とソソは、各地の旅人と出会いながら、残る道を結び直すことにした。'
     ], [['旅を続ける', resume]]);
   }
   if (enemy.rank === 'major' && enemy.chapter === last) {
     returning = true;
     panel('世界に朝が戻った', [
+      'レグルスは、痛みを予測し防ぐための仕組みを離れれば、また間違いを犯すと告げた。一美は「間違えたとき、次にどうするかも私に選ばせて」と答えた。',
       '首里の石垣を渡る朝風が、各地で出会った声とともに戻った。ソソはいつもの小さな猫に戻った。',
       '「世界を救ったんだね、私たち」返事の代わりに、ソソは一美の靴ひもにじゃれた。'
     ], [['自宅へ向かう', () => { guide(); resume(); }], ['歩いて帰る', resume]]);
   }
-  audio.playInterlude('29');
+  audio.playInterlude('29',3.5);
   save();
 }
 
@@ -1251,18 +1264,31 @@ function encounter(enemy, approach = 'normal') {
   swingUntil = clock;
   bladeChain = chainUntil = 0;
   invulnerableUntil = clock;
-  audio.play('encounter');
-  setEncounterTrack(enemy);
+  if (!beginBossWarning(enemy)) {
+    audio.play('encounter');
+    setEncounterTrack(enemy,true);
+  }
   say('');
   if (action) startActionBattle(leader,approach);
   else startCommandBattle(leader,approach);
 }
 
-function setEncounterTrack(enemy) {
-  if (isFinalBoss(enemy)) audio.setTrack('boss','28');
-  else audio.setTrack(enemy.trial !== undefined ? 'emperor' + enemy.trial :
-    enemy.rank === 'mid' ? 'midboss' : enemy.boss ? 'boss' : 'battle',
-    enemy.trial !== undefined ? '12' : enemy.rank === 'mid' ? '10' : enemy.boss ? '11' : '09');
+function encounterMusic(enemy) {
+  if (isFinalBoss(enemy)) return ['boss','28'];
+  if (enemy.trial !== undefined) return ['emperor'+enemy.trial,'12'];
+  if (enemy.rank === 'mid') return ['midboss','10'];
+  return enemy.boss ? ['boss','11'] : ['battle','09'];
+}
+
+function setEncounterTrack(enemy, immediate = false) {
+  audio.setTrack(...encounterMusic(enemy),immediate);
+}
+
+let nextBattlePrefetch = 0;
+function primeNearbyBattleMusic() {
+  const nearby = activeEnemies(chapterOf(player.x)).find(enemy=>
+    enemy.boss && enemy.hp && unlocked(enemy) && Math.abs(player.x-enemy.x)<205);
+  audio.primeRecording(nearby ? encounterMusic(nearby)[1] : '09');
 }
 
 function tryEscapeBattle() {
@@ -1323,6 +1349,10 @@ function finalPhase(enemy) {
 const closeTo = (x, y, radius) => Math.hypot(player.x - x, player.y - y) < radius;
 
 function updateField(dt) {
+  if (clock >= nextBattlePrefetch) {
+    nextBattlePrefetch = clock+1;
+    primeNearbyBattleMusic();
+  }
   followCompanion(dt);
   noteVisit(chapterOf(player.x));
   updateDoorLatch();
@@ -1400,6 +1430,7 @@ function updateField(dt) {
 
 function update(dt, elapsed = dt) {
   if (paused || (mode !== 'field' && mode !== 'battle')) return;
+  if (advanceBossWarning(elapsed)) return;
   clock += dt;
   if (battle?.command?.phase !== 'select') tickTown(elapsed * 150);
   if (messageUntil && clock >= messageUntil) {
@@ -1437,8 +1468,9 @@ function update(dt, elapsed = dt) {
 }
 
 function updateUI() {
+  if (!battle?.intro) $('boss-warning').hidden = true;
   $('game').dataset.battle = battle?.command ? 'command' : battle ? 'action' : '';
-  $('pause').hidden = Boolean(innScene || bathScene) || mode === 'title' || mode === 'home';
+  $('pause').hidden = Boolean(innScene || bathScene || battle?.intro) || mode === 'title' || mode === 'home';
   const playing = (mode === 'field' || mode === 'battle') && !bathScene;
   const exploring = mode === 'field' && !innScene && !bathScene;
   const action = isActionBattle();
@@ -1451,7 +1483,7 @@ function updateUI() {
   $('arena-actions').inert = !movementAllowed();
   $('arena-status').hidden = !action;
   if (action) updateActionStatus();
-  $('battle-commands').inert = paused;
+  $('battle-commands').inert = paused || Boolean(battle?.intro);
   $('actions').inert = !movementAllowed();
   attackButton.dataset.charge = String(!bDashUsed && chargeStarted !== null && clock - chargeStarted >= .58);
   updatePlaceTitle();
@@ -1476,8 +1508,8 @@ function updateUI() {
   shot.setAttribute('aria-description', shot.title);
   attackButton.setAttribute('aria-description',attackButton.title);
   $('level').textContent = clock < levelUntil ? 'レベルアップ！ Lv.' + level() : '';
-  $('fade').dataset.encounter = String(Boolean(battle && battle.age < .18));
-  $('fade').dataset.active = String(Boolean(battle && battle.age < .18 || doorTransition && clock >= doorTransition.end - .13));
+  $('fade').dataset.encounter = String(Boolean(battle && !battle.intro && battle.age < .18));
+  $('fade').dataset.active = String(Boolean(battle && !battle.intro && battle.age < .18 || doorTransition && clock >= doorTransition.end - .13));
 }
 
 showTitle();

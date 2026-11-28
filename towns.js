@@ -154,15 +154,22 @@ function tickTown(dt) {
 }
 
 function commuter(town, index = 0) {
-  const hour = townHour(), home = town.chapter * span;
+  const hour = townHour(), home = town.chapter*span;
   const coastal = ['coast','river','water'].includes(prefectures[town.chapter].terrain);
   const daytime = hour >= 7 && hour < 18;
-  const activity = !daytime ? '帰宅' : hour < 10 ? '買い物' : index === 1 ? (coastal ? '漁の支度' : '畑仕事') : '散策';
+  const child = index === 2 && town.chapter%3 !== 1;
+  const name = index === 0 ? town.resident : index === 1 ?
+    (coastal ? '船大工' : town.chapter%3 === 1 ? '巡回の兵士' : '村の職人') :
+    child ? '村の子ども' : '散歩中の老人';
+  const activity = !daytime ? '帰宅' : hour < 10 && index === 0 ? '買い物' :
+    index === 1 ? (coastal ? '漁の支度' : town.chapter%3 === 1 ? '巡回' : '仕事') : child ? '遊び' : '散策';
   const center = daytime ? [128,191,237][index] : [95,53,149][index];
-  const swing = daytime ? 27 + index * 6 : 15;
-  return {x:home + center + Math.sin(clock * (.52 + index * .09) + index) * swing,
-    y:(daytime ? [83,135,114][index] : [131,60,148][index]) + Math.sin(clock * .41 + index) * 5,
-    activity, face:Math.cos(clock * (.52 + index * .09) + index)};
+  const stride = child ? 1.7 : index === 1 && activity === '仕事' ? .23 : .55+index*.09;
+  const phase = clock*stride+index;
+  const swing = daytime ? (activity === '仕事' ? 6 : 27+index*6) : 15;
+  return {name,key:name+'・'+town.chapter,x:home+center+Math.sin(phase)*swing,
+    y:(daytime ? [83,135,114][index] : [131,60,148][index])+Math.sin(clock*.41+index)*5,
+    activity,face:Math.cos(phase),stride};
 }
 
 function townResident(town) { return commuter(town); }
@@ -371,7 +378,7 @@ function residentTalk(town) {
     greeting,
     stage === 2 ? item + 'をありがとう。裏路地の地下扉はいつでも使えるよ。' :
       purpose + item + 'を' + request + '個ほしい。引き受けてくれたら、裏路地の地下扉を教えるよ。'
-  ], actions);
+  ], actions,{name:town.resident,key:town.resident+'・'+town.chapter});
 }
 
 function reachableGem(radius = 24) {
@@ -426,12 +433,19 @@ function nearbyFieldAction() {
   const town = towns[chapterOf(player.x)];
   const resident = townResident(town);
   if (closeTo(resident.x,resident.y,27)) return {label:'話す', run:() => residentTalk(town)};
+  const neighbor = [1,2].map(index=>commuter(town,index)).find(person=>closeTo(person.x,person.y,18));
+  if (neighbor) return {label:'話す',run:()=>{
+    const lines = {帰宅:'灯りが消える前に家へ帰ろう。',仕事:town.product+'を仕上げるところだよ。',
+      漁の支度:'潮が変わる前に舟の底を直しておく。',巡回:'暗くなる前に町の端まで見回ってくる。',
+      遊び:'夕方までに川辺の石を五つ集めるんだ。',散策:'風向きで、季節の変わり目がわかるよ。'};
+    panel(neighbor.name,[neighbor.name+'「'+lines[neighbor.activity]+'」'],[['戻る',resume]],neighbor);
+  }};
   const npc = npcs.find(person => !player.party.includes(person.name) && closeTo(person.x,104,24));
   if (npc) return {label:'話す', run:() => {
     contactNpc = npc;
     npc.visited = true;
     if (companionProfiles[npc.name]) recruitment(npc);
-    else say(npc.name + ' ' + npc.line);
+    else panel(npc.name,[npc.name+npc.line],[['戻る',resume]],{name:npc.name});
   }};
   return null;
 }
@@ -518,12 +532,13 @@ function servicePanel(note = '') {
   else setFieldTrack();
   const town = towns[site.chapter];
   const [name, keeper] = townTypes[site.kind];
+  const person = {name:keeper,key:keeper+'・'+site.chapter};
   const services = [['室内を歩く', resume]];
   if (['items','pharmacy','store'].includes(site.kind)) services.push(['生活用品を買う',familyShop]);
   if (site.kind === 'clinic') services.push(['妊娠・出産の相談',maternityClinic]);
   if (shopCounterReady()) services.push(['売る',openShopSell]);
   const closed = siteAvailability(site);
-  if (closed) return panel(name + '　' + town.name, [closed, '店を出るには入口へ戻ってください。'], services);
+  if (closed) return panel(name + '　' + town.name, [closed, '店を出るには入口へ戻ってください。'], services,person);
   const welcome = townVisits[site.id] > 1 ? 'また来てくれたんですね' : (townNight() ? '夜の' : '') + town.name + 'へようこそ';
   const lines = [keeper + '「' + welcome + '」',
     townTime() + '　所持金 ' + player.gold + 'G'];
@@ -673,5 +688,5 @@ function servicePanel(note = '') {
   if ((activeCompanions().length || joined) && ['inn','food','restaurant','bath','tavern'].includes(site.kind)) {
     services.push(['仲間と過ごす', () => shareTownEvent(site)]);
   }
-  panel(name + '　' + town.name, lines, services);
+  panel(name + '　' + town.name, lines, services,person);
 }

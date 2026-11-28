@@ -111,6 +111,7 @@ function drawActor(name, x, y, scale, face, pose) {
   groundShadow(x, y + 1, 11 * scale, 3 * scale);
   if (!knownActors.has(name)) {
     ctx.save(); ctx.translate(x,y); ctx.scale((face < 0 ? -1 : 1)*scale,scale);
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(personArt(name,pose),-34,-66,68,70);
     ctx.restore();
     return;
@@ -183,8 +184,10 @@ function drawCat(x, y, scale, formIndex = 0) {
   const sheet = picture('soso');
   const active = battle?.command?.action?.actor.id === 'cat' || battle?.command?.catGlowUntil > clock ||
     battle?.catEffect?.until > clock;
-  const frame = battle && !cat.hp ? 3 : active ? 1 :
-    reducedMotion.matches ? 0 : Math.floor(clock * 7) % 3;
+  const following = !battle && Math.hypot(player.x-cat.x,player.y-cat.y) > 23;
+  const grooming = !battle && !following && Math.floor(clock)%11 >= 8;
+  const frame = battle && !cat.hp ? 3 : active ? 1 : reducedMotion.matches ? 0 :
+    following ? 1+Math.floor(clock*(gait === 'run' ? 15 : 8))%2 : grooming ? Math.floor(clock*3)%2 : 0;
   groundShadow(x, y + 2, 10 * scale, 3 * scale);
   if (formIndex) lightAt(ctx, x, y - 13, (21 + formIndex * 5) * scale, awakening[formIndex].color + '55');
   if (formIndex && !(battle && !cat.hp)) {
@@ -198,7 +201,9 @@ function drawCat(x, y, scale, formIndex = 0) {
   if (!sheet) return;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(sheet, frame * 64, formIndex * 64, 64, 64, x - 25 * scale, y - 40 * scale, 50 * scale, 50 * scale);
+  const nuzzle = grooming && Math.hypot(player.x-cat.x,player.y-cat.y) < 24 ? Math.sin(clock*5)*2 : 0;
+  ctx.drawImage(sheet, frame * 64, formIndex * 64, 64, 64, x - 25 * scale+nuzzle,
+    y - (grooming ? 37 : 40) * scale, 50 * scale, (grooming ? 47 : 50) * scale);
   ctx.restore();
 }
 
@@ -407,8 +412,8 @@ function drawTown(chapter, camera) {
     const resident = commuter(town,index);
     if (resident.x < camera || resident.x > camera + 640) continue;
     const x = resident.x - camera, y = fieldY(resident.x,resident.y);
-    const name=index === 0 ? town.resident : town.name+'・'+['','働く住民','旅人'][index];
-    drawCompanion(name,x,y,.68,resident.face,1);
+    const pose = resident.activity === '仕事' ? 9 : 1+Math.floor(clock*(resident.stride > 1 ? 14 : 8))%2;
+    drawActor(resident.key,x,y,.68,resident.face,pose);
     if (index === 0) label(town.resident,x,y - 36,'#ffe0a9',9);
     if (index === 1 && townHour() >= 10 && townHour() < 18) {
       rect(x + 7,y - 12,2,14,'#b68c66');
@@ -576,7 +581,7 @@ function drawInterior() {
     rect(303, 96, 34, 3, '#685171');
     diamond(320, 99, 4, 5, '#ffda8a');
   } else {
-    drawCompanion(site.chapter % 2 ? '恵美ちゃん' : '一郎', 320, 108, 1, 1);
+    drawActor(keeper+'・'+site.chapter,320,108,1,1,0);
     label(keeper, 320, 80, '#ffe0a7', 12);
   }
   if (joined) drawCat(clamp(x - 22, 47, 593), y + 3, .8);
@@ -1061,6 +1066,8 @@ function drawBattle() {
     if (actor.enemy) {
       const size = groupCombatBody(actor.enemySlot).size*scale*(actor.enemySlot.leader ? 1 : .83);
       monster(actor.enemy,x,y-jump,size,{face,pose});
+      if (actor.enemySlot.leader && cinemaMoment()?.kind === 'transformation') drawCinematicEffect(ctx,x,y-30);
+      if (!actor.guarding && actor.exposedRound >= turn.round) label('隙',x,y+16,'#f8e7a7',10);
       if (stats.unit.hp) {
         const labelY = Math.max(49,y - size * 42 - 9);
         const {leader,profile} = actor.enemySlot;
@@ -1237,7 +1244,7 @@ function frame(timestamp) {
       target : fieldCamera + (target - fieldCamera) * (1 - Math.exp(-elapsed * 9));
   }
   const frameInterval = artQuality === 'low' ? 47 : artQuality === 'medium' ? 24 : 15;
-  if (!document.hidden && timestamp - lastDraw >= frameInterval) {
+  if (!document.hidden && !battle?.intro && timestamp - lastDraw >= frameInterval) {
     ctx.setTransform(1,0,0,1,0,0);
     renderScene();
     presentScene();
