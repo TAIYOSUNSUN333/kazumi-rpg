@@ -437,17 +437,11 @@ button:active, button[data-held=true] { background: linear-gradient(#927751,#544
 #panel[data-kind="opening-title"] #panel-buttons { justify-content:center; }
 #panel[data-kind="opening-title"] #panel-buttons button { min-height:44px; }
 #panel[data-kind="opening-title"] #panel-body { color:#dacce8; font-size:.78rem; }
-#panel-title.opening-logo { position:relative; color:#f8dfaf; border:0; text-align:center; padding:14px 0 28px; text-shadow:0 3px 2px #441d35,0 0 25px #efbf6f80; }
-.opening-logo span { display:block; letter-spacing:.15em; font-family:"Yu Mincho","Noto Serif CJK JP",serif; }
-.opening-logo .logo-name { font-size:clamp(1rem,4.1vw,1.9rem); margin-bottom:6px; }
-.opening-logo .logo-main { font-size:clamp(1.65rem,7vw,4rem); line-height:1.12; }
-.opening-logo::before { content:"✦"; position:absolute; left:12%; top:9%; font-size:1.2em; color:#fbe5b8; }
-.opening-logo::after {
-  content:""; position:absolute; width:32%; height:13px; left:34%; bottom:5px;
-  border-top:1px solid #f8d99a; border-radius:50%; box-shadow:0 -2px 8px #f5cb8670;
+#panel-title.opening-logo { border:0; text-align:center; padding:0; }
+.opening-logo img {
+  display:block; width:auto; max-width:100%; max-height:min(34dvh,260px); margin-inline:auto;
+  border-radius:8px; object-fit:contain;
 }
-.logo-name::after { content:""; display:inline-block; width:17px; height:15px; margin-left:9px; background:#f4d49c;
-  clip-path:polygon(8% 12%,31% 34%,67% 34%,91% 12%,98% 75%,78% 100%,25% 100%,3% 75%); }
 #panel[data-kind="opening-story"] { top:auto; bottom:max(12px,env(safe-area-inset-bottom)); transform:translateX(-50%);
   width:min(92%,660px); max-height:70%; background:#121831f0; border-color:#c4b27a95; }
 #panel[data-kind="opening-story"] #panel-title:not(.opening-logo) { font-size:clamp(17px,4vw,25px); }

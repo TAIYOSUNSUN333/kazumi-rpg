@@ -65,14 +65,10 @@ function openingVisual(modeName, scene) {
 function useOpeningLogo() {
   const title = $('panel-title');
   title.classList.add('opening-logo');
-  title.replaceChildren();
-  for (const [text,cls] of [['一美の','logo-name'],['スター街道','logo-main']]) {
-    const part = document.createElement('span');
-    part.className = cls;
-    part.textContent = text;
-    title.append(part);
-  }
-  title.setAttribute('aria-label','一美のスター街道');
+  const logo = document.createElement('img');
+  logo.src = 'assets/title-logo.jpg';
+  logo.alt = '一美のスター街道';
+  title.replaceChildren(logo);
 }
 
 function clearOpeningTimer() {
