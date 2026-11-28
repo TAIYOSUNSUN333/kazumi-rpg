@@ -11,7 +11,7 @@ with sync_playwright() as pw:
   page.add_init_script("localStorage.setItem('kazumi-battle-style', JSON.stringify('command'))")
   page.goto(os.getenv('KAZUMI_TEST_URL', 'http://127.0.0.1:3009/'))
   buttons=lambda n: page.get_by_role('button',name=n,exact=True)
-  buttons('はじめから').tap()
+  buttons('はじめる').tap()
   buttons('プロローグをスキップ').tap()
   buttons('第1章へ').tap()
   result=page.evaluate('''() => {

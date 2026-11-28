@@ -219,8 +219,9 @@ function monster(enemy, x, y, scale, commandPose) {
   groundShadow(x, y + 1, large, Math.min(27, size * .075));
   const facing = commandPose?.face ?? enemy.fieldFacing?.x ?? (enemy.x < player.x ? 1 : -1);
 
-  const image = enemy.trial !== undefined ? picture('emperor-' + enemy.trial) :
-    featured === null ? creatureArt(enemy) : picture('boss-' + featured) || creatureArt(enemy);
+  const atlas = !enemy.boss && enemy.name === enemyKinds[variant]?.name ? picture('enemy-illustrations') : null;
+  const image = atlas || (enemy.trial !== undefined ? picture('emperor-' + enemy.trial) :
+    featured === null ? creatureArt(enemy) : picture('boss-' + featured) || creatureArt(enemy));
   if (!image) return;
   ctx.save();
   const attack = commandPose?.pose === 3;
@@ -244,7 +245,17 @@ function monster(enemy, x, y, scale, commandPose) {
   if ((commandPose?.pose === 5 || clock < enemy.flash) && artQuality === 'high') ctx.filter = 'brightness(1.6)';
   else if (enemy.boss && featured === null && artQuality !== 'low') ctx.filter = 'hue-rotate(' + (enemy.chapter * 17 % 140) + 'deg)';
   ctx.imageSmoothingEnabled = artQuality !== 'low';
-  ctx.drawImage(image, -size * body.width / 2, -size * .95, size * body.width, size);
+  const width = size*body.width;
+  if (atlas) {
+    const cellWidth = atlas.naturalWidth/2;
+    const divider = Math.round(atlas.naturalHeight*.45);
+    const top = variant < 2 ? 0 : divider;
+    const cellHeight = variant < 2 ? divider : atlas.naturalHeight-divider;
+    ctx.drawImage(atlas,variant%2*cellWidth,top,cellWidth,cellHeight,
+      -width*.58,-size*1.08,width*1.16,size*1.18);
+  } else {
+    ctx.drawImage(image,-width/2,-size*.95,width,size);
+  }
   ctx.restore();
 }
 

@@ -10,7 +10,7 @@ const shellFiles = [
   './assets/title-logo.jpg', './assets/opening-landscapes.webp', './assets/opening-cast.webp',
   './assets/portrait-0.webp', './assets/story-0.webp', './assets/land-0.webp',
   './assets/actors.webp', './assets/soso.webp', './assets/action-poses.webp',
-  './assets/enemy-0.webp', './assets/enemy-1.webp', './assets/enemy-2.webp',
+  './assets/enemy-illustrations.webp', './assets/enemy-0.webp', './assets/enemy-1.webp', './assets/enemy-2.webp',
   './assets/enemy-3.webp', './assets/arena-market.webp', './assets/arena-forest.webp'
 ];
 const scope = self.registration.scope;

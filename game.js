@@ -10,9 +10,9 @@ const storage = {
     try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
   }
 };
-const saveSlot = numeric(storage.read('kazumi-slot'),1,1,3);
+let saveSlot = numeric(storage.read('kazumi-slot'),1,1,3);
 const slotKey = slot => slot === 1 ? 'kazumi' : 'kazumi-slot-' + slot;
-const saveKey = slotKey(saveSlot);
+let saveKey = slotKey(saveSlot);
 const validAdventure = data => data && typeof data === 'object' && !Array.isArray(data) &&
   (Number.isInteger(data.version) || Number.isFinite(data.xp) || Number.isFinite(data.x));
 function readAdventure(key = saveKey) {
@@ -368,7 +368,12 @@ function unlockGameAudio() {
   if (audio.context?.state !== 'running') audio.unlock();
 }
 document.addEventListener('pointerup', unlockGameAudio, {capture:true});
-document.addEventListener('click', unlockGameAudio, {capture:true});
+document.addEventListener('click', event => {
+  unlockGameAudio();
+  if (event.target instanceof Element && event.target.closest('#panel-buttons button, #pause, #battle-options button')) {
+    audio.play('menu');
+  }
+}, {capture:true});
 document.addEventListener('keydown', unlockGameAudio, {capture:true});
 
 function fieldTrack() {
@@ -480,28 +485,39 @@ function arriveHome() {
   audio.waitForRecording('30').then(() => { for (const button of endings) button.disabled = false; });
 }
 
+function activateSaveSlot(slot) {
+  saveSlot = slot;
+  saveKey = slotKey(slot);
+  storage.write('kazumi-slot',slot);
+}
+
 function showTitle() {
   clearOpeningTimer();
   openingState = null;
   openingVisual('title');
-  const data = readAdventure();
-  const draft = data ? null : readOpening();
+  const slots = [saveSlot,...[1,2,3].filter(slot=>slot !== saveSlot)].map(slot => {
+    const key = slotKey(slot);
+    return {slot,data:readAdventure(key),draft:readOpening(key)};
+  });
+  const continuation = slots.find(entry=>entry.data || entry.draft);
   audio.setTrack('title','01');
   const begin = () => {
-    if (data) {
-      panel('セーブ枠を選んでください',['現在の冒険は保存されています。新しい冒険は空いている枠から始められます。'],[
-        ['セーブ枠を選ぶ',showSaveSlots],['タイトルに戻る',showTitle]
-      ]);
+    const current = slots[0];
+    const destination = current.data ? slots.find(entry=>!entry.data && !entry.draft) : current;
+    if (!destination) {
+      alert('セーブがいっぱいです。「つづきから」で再開し、ゲーム内のセーブ・ロードで整理してください。');
       return;
     }
-    if (draft && !confirm('この枠のプロローグを最初から読み直しますか？')) return;
+    if (destination.draft && !confirm('途中のプロローグを最初から読み直しますか？')) return;
+    activateSaveSlot(destination.slot);
     startOpening();
   };
   const continueAdventure = () => {
-    if (draft) return startOpening(draft);
-    if (!data) return;
+    if (!continuation) return;
+    activateSaveSlot(continuation.slot);
+    if (!continuation.data) return startOpening(continuation.draft);
     openingVisual('');
-    load(data);
+    load(continuation.data);
     enterField();
     if (innPending) resumeInn();
     if (bathPending) resumeBath();
@@ -511,7 +527,7 @@ function showTitle() {
     }
   };
   panel('一美のスター街道',[],[
-    ['はじめから',begin],['つづきから',continueAdventure,!data && !draft],['セーブ枠を選ぶ',showSaveSlots]
+    ['はじめる',begin],['つづきから',continueAdventure,!continuation]
   ]);
   $('panel').dataset.kind = 'opening-title';
   useOpeningLogo();
@@ -551,6 +567,10 @@ function settings() {
   };
   reflect();
   $('panel-body').append(sound);
+  const testEffect = document.createElement('button');
+  testEffect.textContent = '効果音を試す';
+  testEffect.onclick = () => audio.play('hit');
+  $('panel-body').append(testEffect);
   graphicsSettings();
   bossWarningSettings();
   const style = document.createElement('select');
@@ -697,11 +717,9 @@ function showSaveSlots() {
     },slot === saveSlot];
   });
   const returnToMenu = mode === 'title' ? showTitle : saveMenu;
-  if (mode === 'title') {
-    const data = readAdventure();
-    if (data) buttons.push(['この枠を書き出す', () => exportSave(data)]);
-    buttons.push(['この枠に読み込む', importSave]);
-  }
+  const data = readAdventure();
+  if (data) buttons.push(['この枠を書き出す', () => exportSave(data)]);
+  buttons.push(['この枠に読み込む', importSave]);
   panel('セーブ枠',['切り替えると、そのセーブ枠のタイトルに戻ります。'],[...buttons,['戻る',returnToMenu]]);
 }
 
@@ -734,7 +752,7 @@ function importSave() {
       alert('セーブデータを保存できませんでした。');
       return;
     }
-    showTitle();
+    location.reload();
   };
   input.click();
 }

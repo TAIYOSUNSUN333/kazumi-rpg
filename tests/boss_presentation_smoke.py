@@ -13,7 +13,7 @@ with sync_playwright() as playwright:
         page.on('pageerror',lambda error:errors.append(str(error)))
         press = lambda text: page.get_by_role('button',name=text,exact=True).tap()
         page.goto(URL)
-        for text in ['はじめから','プロローグをスキップ','第1章へ']:
+        for text in ['はじめる','プロローグをスキップ','第1章へ']:
             press(text)
         expect(page.locator('#actions')).to_be_visible()
         # The first sword can clear a full-health field enemy with its third hit.

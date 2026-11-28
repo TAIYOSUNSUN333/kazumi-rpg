@@ -12,7 +12,7 @@ def button(page,name):
 
 def begin(page):
     page.goto(URL)
-    button(page,'はじめから').tap()
+    button(page,'はじめる').tap()
     button(page,'プロローグをスキップ').tap()
     button(page,'第1章へ').tap()
 

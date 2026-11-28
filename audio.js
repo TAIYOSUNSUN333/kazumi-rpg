@@ -51,7 +51,7 @@ for (let index = townMelodies.length; index < prefectures.length; index++) {
 }
 const effects = {
   'inn-owl':[66,60], 'inn-snore':[35,32], 'inn-laugh':[72,76,74],
-  purchase:[65,69,74], summon:[45,57,62,69,74,81,86], water:[78,82,74], quake:[35,29], step:[41], door:[61,66,73],
+  menu:[75], purchase:[65,69,74], summon:[45,57,62,69,74,81,86], water:[78,82,74], quake:[35,29], step:[41], door:[61,66,73],
   seal: [55, 60, 64, 67, 72, 79],
   stoneReward: [62, 66, 69, 74, 78, 81, 86],
   jump: [55, 62], air: [74, 62, 55], magic: [67, 74, 81], pot: [48, 58, 44],
@@ -60,6 +60,12 @@ const effects = {
   awake4: [64, 76, 83, 88], awake5: [48, 60, 67, 72, 79, 84],
   holy: [72, 76, 84], creation: [48, 55, 60, 67, 72, 79, 84, 91],
   level: [60, 67, 72, 76, 79], encounter: [48, 55, 61], special: [60, 67, 72, 79, 84]
+};
+
+const percussiveEffects = {
+  attack:[2300,.11,.22], hit:[540,.16,.32], air:[3000,.13,.20],
+  quake:[170,.33,.30], door:[430,.16,.20], encounter:[470,.21,.23],
+  step:[270,.048,.085], special:[1800,.23,.14]
 };
 
 // Harmonic weights, attack and spectral tail for synthesized orchestral timbres.
@@ -119,7 +125,13 @@ class GameAudio {
       this.selectMusic(this.track,this.recording);
       this.timer = setInterval(() => this.schedule(), 40);
     }
-    if (this.context.state !== 'running') this.context.resume().catch(() => {});
+    if (this.context.state !== 'running' && !this.resumeRequest) {
+      this.resumeRequest = this.context.resume().then(() => {
+        const pending = this.pendingEffect;
+        this.pendingEffect = null;
+        if (pending && performance.now()-pending.at < 500) this.play(pending.effect);
+      }).catch(() => {}).finally(() => { this.resumeRequest = null; });
+    }
   }
 
   setVolume(volume, muted) {
@@ -479,10 +491,37 @@ class GameAudio {
   }
 
   play(effect) {
-    if (this.context?.state !== 'running' || !effects[effect]) return;
-    effects[effect].forEach((pitch, i) =>
-      this.note(pitch, this.context.currentTime + i * .078, effect === 'quake' ? .26 : .15, .14, effect === 'quake' ? 'cello' : 'strings', this.sfx));
+    if (!effects[effect] || !this.context || this.muted || this.effectsVolume === 0) return;
+    if (this.context.state !== 'running') {
+      this.pendingEffect = {effect, at:performance.now()};
+      return;
+    }
+    const at = this.context.currentTime + .006;
+    const percussive = percussiveEffects[effect];
+    if (percussive) {
+      const [frequency,duration,volume] = percussive;
+      const noise = this.context.createBufferSource();
+      const filter = this.context.createBiquadFilter();
+      const envelope = this.context.createGain();
+      noise.buffer = this.noise;
+      filter.type = 'bandpass';
+      filter.frequency.value = frequency;
+      filter.Q.value = .82;
+      envelope.gain.setValueAtTime(.0001,at);
+      envelope.gain.exponentialRampToValueAtTime(volume,at+.006);
+      envelope.gain.exponentialRampToValueAtTime(.0001,at+duration);
+      noise.connect(filter).connect(envelope).connect(this.sfx);
+      noise.onended = () => { filter.disconnect(); envelope.disconnect(); };
+      noise.start(at);
+      noise.stop(at+duration);
+    }
+    const short = effect === 'menu' || effect === 'step';
+    const voice = percussive && percussive[0] < 700 ? 'cello' :
+      ['magic','holy','special','victory','summon'].includes(effect) ? 'harp' : 'strings';
+    effects[effect].forEach((pitch,index) => this.note(pitch,at+index*.062,
+      short ? .08 : effect === 'quake' ? .30 : .16,short ? .11 : .24,voice,this.sfx));
   }
+
 }
 
 const audio = new GameAudio();

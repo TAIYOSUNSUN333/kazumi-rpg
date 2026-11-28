@@ -7,7 +7,7 @@ with sync_playwright() as pw:
     errs=[]
     p.on('pageerror',lambda e:errs.append(str(e)))
     p.goto(os.getenv('KAZUMI_TEST_URL','http://127.0.0.1:3009/'))
-    p.get_by_role('button',name='はじめから',exact=True).tap()
+    p.get_by_role('button',name='はじめる',exact=True).tap()
     p.get_by_role('button',name='プロローグをスキップ',exact=True).tap()
     p.get_by_role('button',name='第1章へ',exact=True).tap()
     result=p.evaluate('''() => {

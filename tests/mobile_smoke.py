@@ -12,7 +12,7 @@ def button(page, name):
 
 def start(page):
     page.goto(URL, wait_until='load')
-    button(page, 'はじめから').tap()
+    button(page, 'はじめる').tap()
     button(page, 'プロローグをスキップ').tap()
     button(page, '第1章へ').tap()
     page.wait_for_function('mode === "field"')

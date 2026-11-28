@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.locator('#panel-title').tap()
     page.wait_for_function('audio.playingId === "01" && audio.recordingSource.loop')
     assert {name for _, name in requests} == {'bgm_01.mp3'}
-    button('はじめから').tap()
+    button('はじめる').tap()
     page.wait_for_function('audio.playingId === "02" && !audio.recordingSource.loop')
     for number, act in [(3,1),(4,3),(5,4)]:
         page.evaluate('(act) => { openingState.scene = openingScenes.findIndex(scene => scene.act === act); renderOpening(); }',act)

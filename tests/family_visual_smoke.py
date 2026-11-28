@@ -12,7 +12,7 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(URL)
     tap = lambda name: page.get_by_role('button', name=name, exact=True).tap()
-    for name in ('はじめから','プロローグをスキップ','第1章へ'):
+    for name in ('はじめる','プロローグをスキップ','第1章へ'):
         tap(name)
     # An old save must load with its progress, an empty family and its original Soso state.
     page.evaluate("""() => {
