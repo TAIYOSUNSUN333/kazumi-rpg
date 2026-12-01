@@ -491,17 +491,32 @@ function activateSaveSlot(slot) {
   storage.write('kazumi-slot',slot);
 }
 
+function titleSaveSlots() {
+  return [saveSlot,...[1,2,3].filter(slot=>slot !== saveSlot)].map(slot => {
+    const key = slotKey(slot);
+    return {slot,data:readAdventure(key),draft:readOpening(key)};
+  });
+}
+
+function titleContinuation() {
+  return titleSaveSlots().find(entry=>entry.data || entry.draft);
+}
+
+window.addEventListener('storage',event => {
+  const button = $('title-continue');
+  if (button && event.storageArea === localStorage &&
+      (event.key === null || /^kazumi(?:-slot-[23])?(?:-backup|-prologue)?$/.test(event.key))) {
+    button.disabled = !titleContinuation();
+  }
+});
+
 function showTitle() {
   clearOpeningTimer();
   openingState = null;
   openingVisual('title');
-  const slots = [saveSlot,...[1,2,3].filter(slot=>slot !== saveSlot)].map(slot => {
-    const key = slotKey(slot);
-    return {slot,data:readAdventure(key),draft:readOpening(key)};
-  });
-  const continuation = slots.find(entry=>entry.data || entry.draft);
   audio.setTrack('title','01');
   const begin = () => {
+    const slots = titleSaveSlots();
     const current = slots[0];
     const destination = current.data ? slots.find(entry=>!entry.data && !entry.draft) : current;
     if (!destination) {
@@ -513,6 +528,7 @@ function showTitle() {
     startOpening();
   };
   const continueAdventure = () => {
+    const continuation = titleContinuation();
     if (!continuation) return;
     activateSaveSlot(continuation.slot);
     if (!continuation.data) return startOpening(continuation.draft);
@@ -527,8 +543,9 @@ function showTitle() {
     }
   };
   panel('一美のスター街道',[],[
-    ['はじめる',begin],['つづきから',continueAdventure,!continuation]
+    ['はじめる',begin],['つづきから',continueAdventure,!titleContinuation()]
   ]);
+  $('panel-buttons').lastElementChild.id = 'title-continue';
   $('panel').dataset.kind = 'opening-title';
   useOpeningLogo();
   const release = $('game').dataset.release;
