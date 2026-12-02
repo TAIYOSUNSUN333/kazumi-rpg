@@ -52,12 +52,14 @@ with sync_playwright() as playwright:
     assert {'浅い皿にご飯をよそう', '額から耳の後ろまで撫でる', '夕暮れの橋へ', '橋へ走る',
             '護り布を装備', '斬撃', '魔法', '防御', '薬草で回復', '必殺技', '第1章へ'} <= taught
     page.wait_for_function("mode === 'field' && readAdventure()?.version === 11 && !readOpening()")
-    snapshot = page.evaluate('readAdventure()')
     page.reload()
     expect(page.locator('#panel-buttons button')).to_have_count(2)
+    # Field events can save before reload. Capture the slot before starting over.
+    snapshot = page.evaluate("localStorage.getItem(slotKey(1))")
+    assert snapshot is not None
     named(page, 'はじめる').tap()
     expect(page.locator('#panel-title')).to_contain_text('第一幕')
-    assert page.evaluate('readAdventure(slotKey(1))') == snapshot
+    assert page.evaluate("localStorage.getItem(slotKey(1))") == snapshot
     named(page, '保存してタイトルに戻る').tap()
     page.evaluate("storage.write('kazumi-slot',1)")
     page.reload()
