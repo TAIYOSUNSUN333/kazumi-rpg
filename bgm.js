@@ -40,7 +40,7 @@ const bgmById = new Map(bgmCatalog.map(item => [item.id,item]));
 
 function recordingURL(id) {
   const url = new URL('./assets/bgm/'+bgmById.get(id).file,document.baseURI);
-  url.searchParams.set('v',document.getElementById('game')?.dataset.assetRevision || 'intro-20261128');
+  url.searchParams.set('v',document.getElementById('game')?.dataset.assetRevision || 'field-20261202');
   return url;
 }
 

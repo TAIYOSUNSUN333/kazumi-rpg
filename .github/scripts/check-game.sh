@@ -13,3 +13,4 @@ done
 export KAZUMI_TEST_URL=http://127.0.0.1:39173/
 python3 tests/opening_smoke.py
 python3 tests/mobile_smoke.py
+python3 tests/field_mobile_smoke.py

@@ -536,3 +536,16 @@ button:active, button[data-held=true] { background: linear-gradient(#927751,#544
 .opening-practice { display:grid; grid-template-columns:max-content minmax(70px,150px); align-items:center; gap:2px 12px; }
 .opening-practice progress { width:100%; accent-color:#e1ab7b; }
 .skill-face[data-face="hero"] { background-image:url(assets/kazumi-expressions.webp); background-size:200% 200%; background-position:100% 0; }
+
+
+@media (orientation: landscape) and (max-height: 480px) {
+  #game[data-battle=""] #actions {
+    grid-template-columns: repeat(3, var(--action-size));
+    grid-template-areas: "magic slash jump";
+  }
+  #game[data-battle=""] #message {
+    left: max(16px, env(safe-area-inset-left));
+    right: auto;
+    max-width: calc(100% - 270px);
+  }
+}

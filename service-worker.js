@@ -1,6 +1,6 @@
 // Change the cache name whenever a published app shell changes.
 const cachePrefix = 'kazumi-rpg-';
-const cacheName = cachePrefix + 'action-14';
+const cacheName = cachePrefix + 'field-15';
 const shellFiles = [
   './', './index.html', './game.css', './manifest.webmanifest',
   './prefectures.js', './world.js', './riddles.js', './stones.js', './bgm.js', './audio.js',
@@ -8,7 +8,7 @@ const shellFiles = [
   './bath.js', './inn.js', './terrain.js', './stages.js', './movement.js', './command-battle.js',
   './action-battle.js', './encounter-group.js', './summons.js', './market.js', './family.js', './boss-intro.js', './prologue.js', './road-story.js', './game.js', './action-render.js', './lodging-render.js', './render.js',
   './assets/title-logo.jpg', './assets/opening-landscapes.webp', './assets/opening-cast.webp',
-  './assets/portrait-0.webp', './assets/story-0.webp', './assets/land-0.webp',
+  './assets/apple-touch-icon.png', './assets/portrait-0.webp', './assets/story-0.webp', './assets/land-0.webp',
   './assets/actors.webp', './assets/soso.webp', './assets/action-poses.webp',
   './assets/enemy-illustrations.webp', './assets/enemy-0.webp', './assets/enemy-1.webp', './assets/enemy-2.webp',
   './assets/enemy-3.webp', './assets/arena-market.webp', './assets/arena-forest.webp'

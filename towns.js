@@ -1,4 +1,5 @@
 // The route runs between two rows of buildings, leaving the main trail and shrines clear.
+const townDistrictEnd = 565;
 const townTypes = {
   weapon: ['武器屋', '鍛冶見習い', 9, 19, '#a55f53', '武'],
   armor: ['防具屋', '仕立屋', 10, 20, '#697da1', '防'],
@@ -51,18 +52,19 @@ const towns = [
   if ([0,8,17,26,32,46].includes(chapter)) extra.push('magic');
   extra.push(['station','pharmacy','clinic','shrine','visitor','restaurant'][chapter%6]);
   if (!services.includes('weapon') && !services.includes('armor') && !extra.includes('visitor')) extra.push('visitor');
-  const kinds = [...services,...extra,'secret'];
-  const sites = kinds.map((kind,i) => ({
-    id:chapter + '-' + kind, chapter, kind, x:base + 49 + i*37 + (chapter*11 + i*3)%6,
-    row:59 + (i%2)*8, upper:true,
-    width:kind === 'inn' ? 23 : kind === 'home' ? 16 : 17+(chapter+i*2)%5,
-    height:kind === 'inn' ? 49 : kind === 'home' ? 33 : 36+(chapter*3+i*5)%13,
-    ...(kind === 'secret' ? {seal:{solved:false}} : {})
-  }));
-  if (!sites.some(site => site.kind === 'clinic')) {
-    sites.splice(sites.length-1,0,{id:chapter+'-clinic',chapter,kind:'clinic',x:base+315,
-      row:150,upper:false,width:19,height:39});
-  }
+  const kinds = [...new Set([...services,...extra,'clinic'])];
+  const sites = kinds.map((kind,i) => {
+    const upper = i % 2 === 0;
+    const offset = (upper ? 67 : 118) + Math.floor(i/2)*106;
+    const row = upper ? 56 + (Math.floor(i/2)%2)*5 : offset >= 500 ? 176 : 146;
+    const broad = ['inn','station','restaurant','hall'].includes(kind);
+    const tall = ['church','library','inn'].includes(kind);
+    return {id:chapter+'-'+kind, chapter, kind, x:base+offset, row, upper,
+      width:broad ? 23 : kind === 'home' ? 16 : 18+(chapter+i)%4,
+      height:tall ? 49 : broad ? 41 : 33+(chapter+i*2)%9};
+  });
+  sites.push({id:chapter+'-secret',chapter,kind:'secret',x:base+460,row:114,
+    upper:true,width:17,height:30,seal:{solved:false}});
   return {name, style, product, meal, resident, chapter, sites};
 });
 
@@ -163,16 +165,14 @@ function commuter(town, index = 0) {
     child ? '村の子ども' : '散歩中の老人';
   const activity = !daytime ? '帰宅' : hour < 10 && index === 0 ? '買い物' :
     index === 1 ? (coastal ? '漁の支度' : town.chapter%3 === 1 ? '巡回' : '仕事') : child ? '遊び' : '散策';
-  const center = daytime ? [128,191,237][index] : [95,53,149][index];
+  const center = daytime ? [145,350,408][index] : [132,311,404][index];
   const stride = child ? 1.7 : index === 1 && activity === '仕事' ? .23 : .55+index*.09;
   const phase = clock*stride+index;
-  const swing = daytime ? (activity === '仕事' ? 6 : 27+index*6) : 15;
+  const swing = daytime ? (activity === '仕事' ? 6 : 15+index*3) : 15;
   return {name,key:name+'・'+town.chapter,x:home+center+Math.sin(phase)*swing,
-    y:(daytime ? [83,135,114][index] : [131,60,148][index])+Math.sin(clock*.41+index)*5,
+    y:(daytime ? [99,120,103][index] : [108,116,95][index])+Math.sin(clock*.41+index)*5,
     activity,face:Math.cos(phase),stride};
 }
-
-function townResident(town) { return commuter(town); }
 
 function roomFurniture(kind) {
   if (kind === 'regional') {
@@ -424,6 +424,26 @@ function openShopSell() {
   show();
 }
 
+function nearestTownSpeaker(town) {
+  if (jumpHeight > 8) return null;
+  let nearest = null, distance = Infinity;
+  function consider(person, radius) {
+    const gap = Math.hypot(player.x-person.x,player.y-person.y);
+    if (gap >= radius || gap >= distance) return;
+    nearest = person;
+    distance = gap;
+  }
+  for (let index=0; index<3; index++) {
+    consider({...commuter(town,index),index},index === 0 ? 27 : 18);
+  }
+  for (const npc of npcs) {
+    if (Math.abs(npc.x-player.x) < 24 && !player.party.includes(npc.name)) {
+      consider({x:npc.x,y:104,name:npc.name,npc},24);
+    }
+  }
+  return nearest;
+}
+
 function nearbyFieldAction() {
   const gem = reachableGem();
   if (gem) return {label:'拾う', run:() => collectGem(gem)};
@@ -431,16 +451,15 @@ function nearbyFieldAction() {
   if (fixture) return {label:'調べる', run:() => useFixture(fixture)};
   if (nearScenicSpot()) return {label:'調べる', run:tourPanel};
   const town = towns[chapterOf(player.x)];
-  const resident = townResident(town);
-  if (closeTo(resident.x,resident.y,27)) return {label:'話す', run:() => residentTalk(town)};
-  const neighbor = [1,2].map(index=>commuter(town,index)).find(person=>closeTo(person.x,person.y,18));
-  if (neighbor) return {label:'話す',run:()=>{
+  const neighbor = nearestTownSpeaker(town);
+  if (neighbor?.index === 0) return {label:'話す', run:() => residentTalk(town)};
+  const npc = neighbor?.npc;
+  if (neighbor && !npc) return {label:'話す',run:()=>{
     const lines = {帰宅:'灯りが消える前に家へ帰ろう。',仕事:town.product+'を仕上げるところだよ。',
       漁の支度:'潮が変わる前に舟の底を直しておく。',巡回:'暗くなる前に町の端まで見回ってくる。',
       遊び:'夕方までに川辺の石を五つ集めるんだ。',散策:'風向きで、季節の変わり目がわかるよ。'};
     panel(neighbor.name,[neighbor.name+'「'+lines[neighbor.activity]+'」'],[['戻る',resume]],neighbor);
   }};
-  const npc = npcs.find(person => !player.party.includes(person.name) && closeTo(person.x,104,24));
   if (npc) return {label:'話す', run:() => {
     contactNpc = npc;
     npc.visited = true;
