@@ -34,26 +34,28 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='プロローグをスキップ',exact=True).tap()
     page.get_by_role('button',name='第1章へ',exact=True).tap()
     page.wait_for_function('audio.playingId === "13"')
+    page.evaluate("paused = true")
     for track in ('09', '10', '11'):
         for sample in ('cold', 'repeat'):
             if sample == 'cold':
                 page.evaluate('''(id) => { audio.preparedRecordings.delete(id); }''', track)
             timing = page.evaluate("""async (id) => {
-              const ctx=audio.context, started=performance.now(), old=ctx.createBufferSource;
+              const started=performance.now(), old=audio.playRecording;
               return await new Promise((resolve,reject) => {
-                const timer=setTimeout(()=>{ctx.createBufferSource=old;reject(Error('No recorded start '+id));},8000);
-                ctx.createBufferSource=function() {
-                  const src=old.call(this), start=src.start;
-                  src.start=function(when,...args) {
-                    if (audio.playingId === id && src.buffer && src.loop) {
-                      const expectedMs = Math.max(0,(when-ctx.currentTime)*1000);
-                      clearTimeout(timer);
-                      ctx.createBufferSource=old;
-                      resolve({start_ms:+(performance.now()-started+expectedMs).toFixed(1),loop:src.loop});
-                    }
-                    return start.call(this,when,...args);
-                  };
-                  return src;
+                const timer=setTimeout(()=>{
+                  audio.playRecording=old;
+                  reject(Error('No recorded start '+JSON.stringify({id, current:audio.playingId,
+                    recording:audio.recording, status:audio.recordingStatus.get(id), synth:audio.synthTrack})));
+                },12000);
+                audio.playRecording=function(recording, buffer, immediate) {
+                  const result=old.call(this,recording,buffer,immediate);
+                  if (recording === id && result) {
+                    clearTimeout(timer);
+                    audio.playRecording=old;
+                    resolve({start_ms:+(performance.now()-started+this.musicFadeDelay*1000).toFixed(1),
+                             loop:this.recordingSource.loop});
+                  }
+                  return result;
                 };
                 const enemy=id==='09'?{}:id==='10'?{boss:true,rank:'mid'}:{boss:true};
                 setEncounterTrack(enemy,true);

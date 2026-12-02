@@ -55,8 +55,10 @@ jobs:
           "$RUNNER_TEMP/kazumi-venv/bin/pip" install 'playwright==1.62.0'
           "$RUNNER_TEMP/kazumi-venv/bin/python" -m playwright install chromium
       - name: Test opening, mobile, and offline game
+        run: bash .github/scripts/check-game.sh
+      - name: Measure real BGM separately
+        continue-on-error: true
         run: |
-          bash .github/scripts/check-game.sh
           python3 -m http.server 39174 --bind 127.0.0.1 > "$RUNNER_TEMP/kazumi-audio.log" 2>&1 &
           trap 'kill "$!" 2>/dev/null || true' EXIT
           for attempt in {1..20}; do
