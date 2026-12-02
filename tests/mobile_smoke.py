@@ -142,6 +142,33 @@ def battle_and_party(page):
     assert page.evaluate('activeCompanions().length===6 && humans().length===2 && joined && readAdventure().version===11')
 
 
+def town_approach(page, width, height):
+    page.wait_for_function('fieldCrop && Math.abs(fieldCrop.width - 640 / 1.5) < .001')
+    assert page.locator('#game').evaluate('(game) => game.clientWidth === innerWidth && game.clientHeight === innerHeight')
+    page.evaluate("""() => {
+      const site = townSites.get('0-weapon');
+      player.x = site.x - 16;
+      player.y = site.row + 10;
+      townSeconds = 1500;
+      fieldSafeUntil = clock + 30;
+    }""")
+    page.keyboard.down('ArrowRight')
+    page.wait_for_function("player.x > townSites.get('0-weapon').x")
+    page.keyboard.up('ArrowRight')
+    assert page.evaluate('!interior && !doorTransition')
+    page.evaluate("player.x = townSites.get('0-weapon').x; player.y = townSites.get('0-weapon').row + 17")
+    page.keyboard.down('ArrowUp')
+    page.wait_for_function("interior?.site.id === '0-weapon'")
+    page.keyboard.up('ArrowUp')
+    page.set_viewport_size({'width': height, 'height': width})
+    assert page.evaluate("interior?.site.id === '0-weapon'")
+    page.set_viewport_size({'width': width, 'height': height})
+    page.evaluate('exitRoom()')
+    page.wait_for_function('!interior && !doorTransition')
+    assert page.evaluate("exitDoorLock?.id === '0-weapon' && !checkZoneContact(true, -1)")
+    page.evaluate('player.x = 25; player.y = 104; fieldSafeUntil = clock + 2')
+
+
 def shops_and_bath(page):
     page.evaluate('''() => {
       const site=townSites.get('0-store');
@@ -186,6 +213,7 @@ with sync_playwright() as pw:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         start(page)
+        town_approach(page, width, height)
         mobile_touch(context, page, width, height)
         menu_and_stone(page)
         battle_and_party(page)

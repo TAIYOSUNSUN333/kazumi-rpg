@@ -14,6 +14,22 @@ for (const [stop,alpha] of [[0,0],[.14,.4],[.34,1],[.85,1],[1,0]]) {
 }
 let sceneView = {height:360, top:0};
 let fieldCameraY = 0;
+let fieldZoom = [1,1.25,1.5,1.75,2].includes(storage.read('kazumi-field-zoom')) ?
+  storage.read('kazumi-field-zoom') : 1.5;
+let fieldCrop = null;
+
+function fieldZoomSettings() {
+  const label = document.createElement('label');
+  const select = document.createElement('select');
+  for (const zoom of [1,1.25,1.5,1.75,2]) select.add(new Option(zoom + '倍',zoom));
+  select.value = fieldZoom;
+  select.onchange = () => {
+    fieldZoom = Number(select.value);
+    storage.write('kazumi-field-zoom',fieldZoom);
+  };
+  label.append('フィールドの拡大 ',select);
+  $('panel-body').append(label);
+}
 let battleStageBottom = 280;
 
 function portraitBackdrop() {
@@ -32,11 +48,24 @@ function presentScene() {
   const extra = height-360;
   const top = Math.round(extra >= 0 ? extra * .49 : extra / 2);
   sceneView = {height,top};
+  const exterior = mode === 'field' && !interior && !battle && !bathScene && !innScene;
+  fieldCrop = null;
   screen.imageSmoothingEnabled = artQuality !== 'low';
-  if (extra <= 36) {
-    screen.drawImage(scene,0,0,640,height);
-    sceneView.top = 0;
-    sceneView.scaleY = height / 360;
+  const zoom = exterior ? fieldZoom : 1;
+  const viewportHeight = Math.min(height,360);
+  const sourceWidth = 640 / zoom;
+  const sourceHeight = viewportHeight / zoom;
+  const yFocus = exterior && zoom > 1 ? fieldY(player.x,player.y) - fieldCameraY - 15 : 180;
+  const crop = {
+    x:clamp(player.x - fieldCamera - sourceWidth * .42,0,640-sourceWidth),
+    y:clamp(yFocus - sourceHeight * .54,0,360-sourceHeight),
+    width:sourceWidth,height:sourceHeight,top:Math.round((height-viewportHeight)/2),destinationHeight:viewportHeight
+  };
+  if (height <= 360) {
+    screen.imageSmoothingEnabled = exterior && zoom > 1 ? false : artQuality !== 'low';
+    screen.drawImage(scene,crop.x,crop.y,crop.width,crop.height,0,0,640,height);
+    sceneView = {height,top:-crop.y*zoom,scaleY:zoom};
+    if (exterior) fieldCrop = crop;
     return;
   }
   const background = portraitBackdrop();
@@ -51,11 +80,13 @@ function presentScene() {
   screen.fillRect(0,0,640,height);
   if (mode === 'title' || mode === 'home') return;
   blend.globalCompositeOperation = 'copy';
-  blend.drawImage(scene,0,0);
+  blend.imageSmoothingEnabled = zoom === 1;
+  blend.drawImage(scene,crop.x,crop.y,crop.width,crop.height,0,0,640,360);
   blend.globalCompositeOperation = 'destination-in';
   blend.fillStyle = edgeMask;
   blend.fillRect(0,0,640,360);
   screen.drawImage(sceneBlend,0,top);
+  if (exterior) fieldCrop = {...crop,top};
 }
 
 function canvasPoint(clientX,clientY) {
@@ -306,6 +337,13 @@ function drawBuilding(site,camera) {
   drawBuildingArt(site,camera);
   paintFacade(site,x,y);
   ctx.restore();
+  if (site.kind !== 'secret') {
+    const side = site.upper ? 1 : -1;
+    const curb = y + side * 13;
+    rect(x-10,Math.min(y,curb),20,Math.abs(curb-y),'#aa9580');
+    rect(x-9,curb,18,2,'#f3d6a0');
+    rect(x-8,y-4,16,3,'#f5cc83');
+  }
 }
 
 function drawBuildingArt(site, camera) {
@@ -354,7 +392,7 @@ function drawBuildingArt(site, camera) {
   if (town.style === '石積み' || town.style === 'レンガ') {
     for (const shift of [-18,-9,0]) rect(x - 18, y + shift, 36, 1, '#8b7065');
   }
-  const flat = site.kind === 'store' || town.style === '土壁';
+  const flat = ['store','bank','clinic'].includes(site.kind) || town.style === '土壁';
   polygon([[x - 24, y - 26], [x - (flat ? 18 : 4), y - highRoof],
     [x + (flat ? 18 : 4), y - highRoof], [x + 24, y - 26]], color);
   for (let i = -19; i <= 19; i += 5) {
@@ -370,6 +408,12 @@ function drawBuildingArt(site, camera) {
     rect(wx - 1, y - 18, 8, 11, '#4b434f');
     rect(wx, y - 17, 6, 9, townNight() && !siteAvailability(site) ? '#ffcf79' : '#70929e');
     rect(wx + 2, y - 17, 1, 9, '#a58a73');
+  }
+  if (site.kind === 'bank') {
+    for (const column of [-19,16]) rect(x+column,y-24,3,31,'#d8cfb5');
+  } else if (site.kind === 'weapon' || site.kind === 'smith') {
+    rect(x+12,y-47,6,22,'#76574f');
+    rect(x+10,y-49,10,3,'#57414a');
   }
   rect(x - 5, y - 11, 10, 20, '#463345');
   if (townNight() && !siteAvailability(site)) lightAt(ctx, x + 16, y - 12, 22, '#ffbc6070');
@@ -424,6 +468,13 @@ function drawPlatforms(chapter,camera) {
 function drawTown(chapter, camera) {
   for (const town of towns) {
     if (Math.abs(town.chapter - chapter) > 1) continue;
+    const plazaX = town.chapter * span + 188;
+    const plazaY = fieldY(plazaX,104);
+    groundShadow(plazaX-camera,plazaY,37,11);
+    ctx.fillStyle = '#b9a38980';
+    ctx.beginPath();
+    ctx.ellipse(plazaX-camera,plazaY-2,35,9,0,0,Math.PI*2);
+    ctx.fill();
     for (const site of [...town.sites].sort((a,b)=>a.row-b.row)) {
       if (site.x < camera - 30 || site.x > camera + 665 ||
           site.kind === 'secret' && !(townQuests[site.chapter] > 0)) continue;
@@ -1180,7 +1231,12 @@ function drawWaysideStone(stone, camera) {
 
 canvas.addEventListener('click', event => {
   if (!movementAllowed() || mode !== 'field' || interior || innScene) return;
-  const point = canvasPoint(event.clientX,event.clientY);
+  const bounds = canvas.getBoundingClientRect();
+  const point = fieldCrop ? {
+    x:fieldCrop.x + (event.clientX-bounds.left)/bounds.width*fieldCrop.width,
+    y:fieldCrop.y + ((event.clientY-bounds.top)/bounds.height*canvas.height-fieldCrop.top) /
+      fieldCrop.destinationHeight*fieldCrop.height
+  } : canvasPoint(event.clientX,event.clientY);
   const x = point.x + fieldCamera;
   const y = point.y + fieldCameraY;
   for (const stone of waysideStones) {
