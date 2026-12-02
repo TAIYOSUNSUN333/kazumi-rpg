@@ -1,0 +1,105 @@
+name: Kazumi free quality checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 */3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kazumi-free-quality-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PIP_RETRIES: '2'
+  PIP_TIMEOUT: '20'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      candidate: ${{ steps.audit.outputs.candidate }}
+      base: ${{ steps.audit.outputs.base }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify audit and patch-policy tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Audit assets and rank actionable findings
+        id: audit
+        run: |
+          set -eu
+          options=()
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            options+=(--repair)
+          fi
+          status=0
+          python3 .github/scripts/audit-game.py "${options[@]}" --report "$RUNNER_TEMP/quality.json" || status=$?
+          {
+            echo '## 素材・オフライン品質チェック'
+            jq -r '.issues[] | "- " + .' "$RUNNER_TEMP/quality.json"
+            jq -r 'if .candidate then "- P1: キャッシュ登録の修正候補あり。回帰テストで確認します。" elif (.issues|length)==0 then "- 素材・キャッシュの問題なし。" else empty end' "$RUNNER_TEMP/quality.json"
+            echo '### 開発記録にある直近の残件'
+            jq -r '.backlog[]' "$RUNNER_TEMP/quality.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'candidate=%s\nbase=%s\n' "$(jq -r .candidate "$RUNNER_TEMP/quality.json")" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Install Chromium test tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/kazumi-venv"
+          echo "$RUNNER_TEMP/kazumi-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/kazumi-venv/bin/pip" install 'playwright==1.62.0'
+          "$RUNNER_TEMP/kazumi-venv/bin/python" -m playwright install chromium
+      - name: Test opening, mobile, and offline game
+        run: bash .github/scripts/check-game.sh
+
+  propose:
+    name: Submit tested offline-cache repair
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.candidate == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.base }}
+      - name: Recreate deterministic patch and open draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.verify.outputs.base }}
+        run: |
+          set -euo pipefail
+          [[ $(git ls-remote --exit-code origin refs/heads/main | cut -f1) == "$BASE" ]]
+          open=$(gh pr list --head "automation/offline-${BASE:0:12}" --state all --json url --jq '.[0].url // ""')
+          if [[ -n "$open" ]]; then
+            echo "同じ基底コミットの既存PR $open" >> "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          branch="automation/offline-${BASE:0:12}"
+          python3 .github/scripts/audit-game.py --repair
+          [[ $(git diff --name-only) == service-worker.js ]]
+          git add service-worker.js
+          git diff --cached --check
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Fix offline cache script coverage [skip netlify]'
+          ref="refs/heads/$branch"
+          existing=$(git ls-remote --refs origin "$ref")
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags origin "$ref"
+            [[ $(git rev-parse FETCH_HEAD^{tree}) == "$(git rev-parse HEAD^{tree})" ]]
+          else
+            git push "--force-with-lease=$ref:" origin "HEAD:$ref"
+          fi
+          url=$(gh pr create --base main --head "$branch" --draft \
+            --title 'オフラインキャッシュの登録漏れを修正 [skip netlify]' \
+            --body "既存の起動用JSをキャッシュに追加。序章・スマホ・オフラインの検証に合格しました。検証ログ $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          echo "検証済みドラフトPR $url" >> "$GITHUB_STEP_SUMMARY"
