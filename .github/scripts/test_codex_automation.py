@@ -32,6 +32,7 @@ class BudgetTests(unittest.TestCase):
             self.assertEqual(body["max_output_tokens"], budget_module.MAX_OUTPUT_TOKENS)
             self.assertTrue(body["stream"])
             self.assertFalse(body["store"])
+            self.assertFalse(body["background"])
             self.assertEqual(body["service_tier"], "default")
         with self.assertRaises(RuntimeError):
             budget.request(request)

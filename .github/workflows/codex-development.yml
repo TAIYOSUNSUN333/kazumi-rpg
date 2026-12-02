@@ -128,7 +128,7 @@ jobs:
           model: gpt-5.4-mini
           effort: low
           allow-bots: 'true'
-          codex-args: '["--ephemeral", "-c", "model_context_window=16384"]'
+          codex-args: '["--ephemeral", "-c", "model_context_window=16384", "-c", "web_search=\"disabled\""]'
       - name: Export tested candidate input
         id: patch
         env:

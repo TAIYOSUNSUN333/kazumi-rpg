@@ -31,6 +31,7 @@ class Budget:
                 raise RuntimeError("API request limit exceeded")
             self.remaining -= 1
         body["store"] = False
+        body["background"] = False
         body["service_tier"] = "default"
         body["max_output_tokens"] = min(MAX_OUTPUT_TOKENS, body.get("max_output_tokens") or MAX_OUTPUT_TOKENS)
         return json.dumps(body).encode()
