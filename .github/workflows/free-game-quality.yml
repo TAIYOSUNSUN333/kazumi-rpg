@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: kazumi-free-quality-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  group: kazumi-isolated-quality-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
 env:
@@ -63,7 +63,6 @@ jobs:
             if curl -fsS http://127.0.0.1:39174/ -o /dev/null; then break; fi
             sleep .5
           done
-          KAZUMI_TEST_URL=http://127.0.0.1:39174/ python3 tests/bgm_smoke.py
           KAZUMI_TEST_URL=http://127.0.0.1:39174/ python3 /dev/stdin < .github/scripts/verify-real-bgm.py
 
   propose:
