@@ -1,5 +1,7 @@
 # 自律開発の引き継ぎ
 
+GitHub Actions 版の設定・費用・停止方法は [運用手順](.github/codex/OPERATIONS.md) を参照する。GitHub Actions 版はドラフトPRを提出する。以下の共有ロックと `main` 直接反映の手順は、従来のクラウドタスクの記録。両方の自動開発を同時に有効化しない。
+
 対象は TAIYOSUNSUN333/kazumi-rpg。毎回最新の main、DEVELOPMENT_PROGRESS.md、GAME_SPEC.md、STORY_ARCS.md、公開版を読む。確認できた事実から通常規模の改善を一つ選ぶ。セーブv11の互換性と確定仕様を維持する。大規模な仕様変更、破壊的操作、追加費用には事前承認を求める。
 
 ## 開始と終了

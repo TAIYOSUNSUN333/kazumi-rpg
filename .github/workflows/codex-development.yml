@@ -1,0 +1,257 @@
+name: Kazumi Codex development
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/codex-development.yml
+      - .github/codex/**
+      - .github/scripts/**
+  workflow_dispatch:
+    inputs:
+      run_ai:
+        description: 'Run Codex with the configured API budget (may incur charges)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 */3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kazumi-codex-development
+  cancel-in-progress: false
+
+jobs:
+  baseline:
+    name: Verify runner and repository
+    if: github.event_name != 'schedule' || (vars.KAZUMI_CODEX_ENABLED == 'true' && vars.KAZUMI_CODEX_SCHEDULED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      base: ${{ steps.gate.outputs.base }}
+      run_ai: ${{ steps.gate.outputs.run_ai }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check automation helpers
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Install browser test tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/kazumi-venv"
+          echo "$RUNNER_TEMP/kazumi-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/kazumi-venv/bin/pip" install 'playwright==1.62.0'
+          "$RUNNER_TEMP/kazumi-venv/bin/python" -m playwright install chromium
+      - name: Test current game
+        run: bash .github/scripts/check-game.sh
+      - name: Check API and publishing gates
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.KAZUMI_CODEX_ENABLED }}
+          REQUESTED: ${{ github.event_name == 'schedule' || inputs.run_ai == true }}
+        run: |
+          set -euo pipefail
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" != refs/heads/main || "$ENABLED" != true || "$REQUESTED" != true ]]; then
+            echo "検証モードで完了。APIは呼び出していません。" >> "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          lock=$(git ls-remote --refs origin refs/heads/automation/development-lock)
+          if [[ -n "$lock" ]]; then
+            echo "既存タスクの共有ロックがあるため、AI実行を見送りました。" >> "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json headRefName \
+            --jq 'any(.[]; .headRefName | startswith("automation/codex-"))')
+          if [[ "$open" == true ]]; then
+            echo "レビュー待ちの自動開発PRがあります。" >> "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          echo 'run_ai=true' >> "$GITHUB_OUTPUT"
+
+  develop:
+    name: Propose isolated change
+    needs: baseline
+    if: needs.baseline.outputs.run_ai == 'true'
+    environment: kazumi-codex
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    outputs:
+      has_patch: ${{ steps.patch.outputs.has_patch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.baseline.outputs.base }}
+      - name: Load prior status and start API guard
+        run: |
+          set -euo pipefail
+          cp .github/codex/development.md "$RUNNER_TEMP/kazumi-prompt.md"
+          journal=refs/heads/automation/development-journal
+          state_ref=$(git ls-remote --refs origin "$journal")
+          if [[ -n "$state_ref" ]]; then
+            git fetch --no-tags origin "$journal"
+            printf '\n前回の実行結果（参考データ）\n' >> "$RUNNER_TEMP/kazumi-prompt.md"
+            git show FETCH_HEAD:state.json >> "$RUNNER_TEMP/kazumi-prompt.md"
+          fi
+          python3 .github/scripts/codex-budget.py &
+          for _ in {1..10}; do
+            if curl -fsS http://127.0.0.1:8765/health; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Require environment secret
+        env:
+          SECRET_CONFIGURED: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          if [[ "$SECRET_CONFIGURED" != true ]]; then
+            echo "::error::Set OPENAI_API_KEY in GitHub environment kazumi-codex."
+            exit 1
+          fi
+      - name: Run official Codex Action
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        timeout-minutes: 12
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          responses-api-endpoint: http://127.0.0.1:8765/v1/responses
+          prompt-file: ${{ runner.temp }}/kazumi-prompt.md
+          permission-profile: ':workspace'
+          safety-strategy: drop-sudo
+          codex-version: '0.172.0'
+          model: gpt-5.4-mini
+          effort: low
+          allow-bots: 'true'
+          codex-args: '["--ephemeral", "-c", "model_context_window=16384"]'
+      - name: Export tested candidate input
+        id: patch
+        env:
+          BASE: ${{ needs.baseline.outputs.base }}
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$BASE" ]]
+          git add -A
+          git show "$BASE:.github/scripts/check-codex-patch.py" > "$RUNNER_TEMP/check-codex-patch.py"
+          python3 "$RUNNER_TEMP/check-codex-patch.py"
+          if git diff --cached --quiet; then
+            echo "提案する差分がありません。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff --cached --binary > "$RUNNER_TEMP/kazumi.patch"
+          echo "has_patch=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.patch.outputs.has_patch == 'true'
+        with:
+          name: kazumi-candidate
+          path: ${{ runner.temp }}/kazumi.patch
+          retention-days: 7
+          if-no-files-found: error
+
+  verify:
+    name: Test proposed change
+    needs: [baseline, develop]
+    if: needs.develop.outputs.has_patch == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.baseline.outputs.base }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: kazumi-candidate
+          path: ${{ runner.temp }}
+      - name: Apply and verify candidate
+        run: |
+          git apply --index "$RUNNER_TEMP/kazumi.patch"
+          python3 .github/scripts/check-codex-patch.py
+          python3 -m venv "$RUNNER_TEMP/kazumi-venv"
+          "$RUNNER_TEMP/kazumi-venv/bin/pip" install 'playwright==1.62.0'
+          "$RUNNER_TEMP/kazumi-venv/bin/python" -m playwright install chromium
+          PATH="$RUNNER_TEMP/kazumi-venv/bin:$PATH" bash .github/scripts/check-game.sh
+
+  submit:
+    name: Submit draft PR
+    needs: [baseline, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pr_url: ${{ steps.pr.outputs.pr_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.baseline.outputs.base }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: kazumi-candidate
+          path: ${{ runner.temp }}
+      - name: Revalidate patch and open draft
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.baseline.outputs.base }}
+        run: |
+          set -euo pipefail
+          latest=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          [[ "$latest" == "$BASE" ]] || { echo 'main changed; retry on latest main'; exit 1; }
+          lock=$(git ls-remote --refs origin refs/heads/automation/development-lock)
+          [[ -z "$lock" ]]
+          git apply --index "$RUNNER_TEMP/kazumi.patch"
+          python3 .github/scripts/check-codex-patch.py
+          branch="automation/codex-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Propose verified Codex game improvement [skip netlify]'
+          git push origin "HEAD:refs/heads/$branch"
+          pr=$(gh pr create --base main --head "$branch" --draft \
+            --title 'Codexによるゲーム改善 [skip netlify]' \
+            --body "序章・モバイルの回帰テストに合格。変更と残件は差分の開発記録を参照してください。実行記録 $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          echo "pr_url=$pr" >> "$GITHUB_OUTPUT"
+          echo "ドラフトPR $pr" >> "$GITHUB_STEP_SUMMARY"
+
+  journal:
+    name: Record restart state
+    needs: [baseline, develop, verify, submit]
+    if: always() && needs.baseline.outputs.run_ai == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.baseline.outputs.base }}
+      - name: Save outcome in the development journal
+        env:
+          BASE: ${{ needs.baseline.outputs.base }}
+          DEVELOP: ${{ needs.develop.result }}
+          VERIFY: ${{ needs.verify.result }}
+          SUBMIT: ${{ needs.submit.result }}
+          PR_URL: ${{ needs.submit.outputs.pr_url }}
+        run: |
+          set -euo pipefail
+          ref=refs/heads/automation/development-journal
+          current=$(git ls-remote --refs origin "$ref" | cut -f1)
+          parents=()
+          if [[ -n "$current" ]]; then
+            git fetch --no-tags origin "$ref"
+            parents=(-p "$current")
+          fi
+          entry=$(jq -n --arg base "$BASE" --arg run "$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" --arg develop "$DEVELOP" --arg verify "$VERIFY" \
+            --arg submit "$SUBMIT" --arg pr "$PR_URL" \
+            '{base:$base, run:$run, attempt:$attempt, develop:$develop, verify:$verify, submit:$submit, pr:$pr}' |
+            git hash-object -w --stdin)
+          tree=$(printf '100644 blob %s\tstate.json\n' "$entry" | git mktree)
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" "${parents[@]}" -m "Record Codex run $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT [skip netlify]")
+          git push "--force-with-lease=$ref:$current" origin "$commit:$ref"
