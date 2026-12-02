@@ -10,12 +10,10 @@ ENGINE = os.getenv('KAZUMI_BROWSER', 'chromium')
 with sync_playwright() as pw:
     browser = getattr(pw, ENGINE).launch(
         executable_path=os.getenv('KAZUMI_CHROMIUM') if ENGINE == 'chromium' else None)
-    context = browser.new_context(**pw.devices['iPhone 13'])
+    context = browser.new_context(**pw.devices['iPhone 13'], service_workers='block')
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
-    page.goto(URL, wait_until='load')
-    assert page.evaluate('!audio.context')
     attempts = []
 
     def retry_title(route):
@@ -25,7 +23,9 @@ with sync_playwright() as pw:
         else:
             route.continue_()
 
-    page.route('**/bgm_01.mp3?*', retry_title)
+    context.route('**/bgm_01.mp3?*', retry_title)
+    page.goto(URL, wait_until='load')
+    assert page.evaluate('!audio.context')
     page.touchscreen.tap(15, 45)
     page.wait_for_function('audio.playingId === "01" && audio.context.state === "running"')
     assert len(attempts) >= 2
