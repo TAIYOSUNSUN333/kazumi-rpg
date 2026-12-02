@@ -140,6 +140,7 @@ class GameAudio {
       });
       this.resumeRequest = request;
     }
+    if (userGesture && this.context.state === 'running') this.recoverMusic();
   }
 
   setVolume(volume, muted) {
@@ -180,7 +181,7 @@ class GameAudio {
   }
 
   primeRecording(id) {
-    if (!this.context || !id || this.playingId === id || this.musicRequest?.id === id ||
+    if (!this.context || !id || this.musicRequest || this.playingId === id ||
         this.preparedRecordings.has(id) || this.preparation?.id === id) return;
     if (['missing','unreadable'].includes(this.recordingStatus.get(id))) return;
     this.preparation?.controller.abort();
@@ -229,7 +230,9 @@ class GameAudio {
         this.recordingStatus.set(id,'missing');
         return null;
       }
-      const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
+      const bytes = await response.arrayBuffer();
+      if (signal.aborted) return null;
+      const buffer = await this.context.decodeAudioData(bytes);
       if (!signal.aborted) this.recordingStatus.set(id,'registered');
       return buffer;
     } catch (error) {
@@ -274,7 +277,7 @@ class GameAudio {
       timeout = setTimeout(() => {
         controller.abort();
         resolve(null);
-      },12000);
+      },22000);
       signal.addEventListener('abort', () => resolve(null), {once:true});
     });
     const pending = this.preparation?.id === id ? this.preparation.result : this.decodeRecording(id,signal);
