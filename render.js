@@ -27,16 +27,30 @@ function portraitBackdrop() {
 }
 
 function presentScene() {
-  const height = clamp(Math.round(640 * canvas.clientHeight / Math.max(1,canvas.clientWidth)), 240, 1600);
+  const height = Math.max(1, Math.round(640 * canvas.clientHeight / Math.max(1,canvas.clientWidth)));
   if (canvas.height !== height) canvas.height = height;
-  const extra = height-360;
-  const top = Math.round(extra >= 0 ? extra * .49 : extra / 2);
-  sceneView = {height,top};
+  const extra = height - 360;
+  if (outdoorView()) {
+    const portrait = canvas.clientHeight > canvas.clientWidth;
+    const zoom = portrait ? Math.max(2.8,height / 360) : Math.max(1.16,height / 360);
+    const width = 640 / zoom;
+    const visibleHeight = height / zoom;
+    const left = (640 - width) / 2;
+    const sourceY = clamp(fieldFocusY - fieldCameraY - visibleHeight / 2,0,360 - visibleHeight);
+    sceneView = {height,top:0,left,sourceY,scale:zoom};
+    screen.imageSmoothingEnabled = false;
+    screen.drawImage(scene,left,sourceY,width,visibleHeight,0,0,640,height);
+    return;
+  }
+  const scale = Math.min(1,height / 360);
+  const top = Math.round(Math.max(0,extra) * .49);
+  const left = (640 - 640 * scale) / 2;
+  sceneView = {height,top,left:-left / scale,sourceY:0,scale};
   screen.imageSmoothingEnabled = artQuality !== 'low';
   if (extra <= 36) {
-    screen.drawImage(scene,0,0,640,height);
-    sceneView.top = 0;
-    sceneView.scaleY = height / 360;
+    screen.fillStyle = '#121726';
+    screen.fillRect(0,0,640,height);
+    screen.drawImage(scene,left,top,640 * scale,360 * scale);
     return;
   }
   const background = portraitBackdrop();
@@ -60,13 +74,23 @@ function presentScene() {
 
 function canvasPoint(clientX,clientY) {
   const bounds = canvas.getBoundingClientRect();
-  const {height,top,scaleY = 1} = sceneView;
-  const y = ((clientY-bounds.top)*height/bounds.height - top) / scaleY;
-  return {x:(clientX-bounds.left)*640/bounds.width,y};
+  const {height,top,left = 0,sourceY = 0,scale = 1} = sceneView;
+  return {
+    x:(clientX-bounds.left)*640/bounds.width / scale + left,
+    y:((clientY-bounds.top)*height/bounds.height - top) / scale + sourceY
+  };
 }
 new ResizeObserver(() => {
-  battleStageBottom = canvasPoint(0,$('battle-commands').getBoundingClientRect().top).y - 12;
+  if (!outdoorView()) updateBattleStageBottom();
 }).observe($('battle-commands'));
+
+function updateBattleStageBottom() {
+  battleStageBottom = canvasPoint(0,$('battle-commands').getBoundingClientRect().top).y - 12;
+}
+
+function outdoorView() {
+  return mode === 'field' && !battle && !interior && !innScene && !bathScene;
+}
 
 const palettes = [
   ['#486352', '#ce89a3'], ['#263f4a', '#638690'], ['#315670', '#80a6b9'],
@@ -286,7 +310,12 @@ function drawBuilding(site,camera) {
   ctx.scale((site.width || 19)/19,(site.height || 40)/40);
   ctx.translate(-x,-y);
   drawBuildingArt(site,camera);
-  paintFacade(site,x,y);
+  if (site.upper) paintFacade(site,x,y);
+  if (site.kind !== 'secret') {
+    const side = site.upper ? 1 : -1;
+    rect(x-7,y+side*5-2,14,3,'#d5bd93');
+    rect(x-7,y+side*9-2,14,2,'#a48a6c');
+  }
   ctx.restore();
 }
 
@@ -403,6 +432,52 @@ function drawPlatforms(chapter,camera) {
   }
 }
 
+function drawTownGround(chapter,camera) {
+  for (let id=Math.max(0,chapter-1); id<=Math.min(last,chapter+1); id++) {
+    const town = towns[id];
+    const base = id * span;
+    if (base + townDistrictEnd < camera || base > camera + 640) continue;
+    const project = (x,row) => [x-camera,fieldY(x,row)];
+    const path = (points,width,color) => {
+      ctx.beginPath();
+      points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const site of town.sites) {
+      if (site.kind === 'secret') continue;
+      const side = site.upper ? 1 : -1;
+      path([project(site.x,site.row+side*3),project(site.x,site.row+side*18),
+        project(site.x+side*9,104)],12,'#b8996eac');
+    }
+    const [x,y] = project(base+304,104);
+    ctx.fillStyle = '#a98d6ed9';
+    ctx.beginPath();
+    ctx.ellipse(x,y,40,20,0,0,Math.PI*2);
+    ctx.fill();
+    for (let row=-12;row<=12;row+=6) {
+      for (let dx=-27;dx<=27;dx+=9) {
+        rect(x+dx+(row%4 ? 4 : 0),y+row,7,1,'#d9b8889c');
+      }
+    }
+    const [px,py] = project(base+378,145);
+    ctx.fillStyle = '#688361';
+    ctx.beginPath();
+    ctx.ellipse(px,py,24,15,-.12,0,Math.PI*2);
+    ctx.fill();
+    path([project(base+372,107),project(base+373,128),project(base+378,145)],7,'#b8996eb1');
+    for (const [dx,dy] of [[-14,-4],[15,5],[8,-9]]) {
+      rect(px+dx-1,py+dy-9,2,9,'#674b43');
+      diamond(px+dx,py+dy-10,6,7,'#436e56');
+      diamond(px+dx-1,py+dy-13,4,5,'#84a26e');
+    }
+    ctx.restore();
+  }
+}
+
 function drawTown(chapter, camera) {
   for (const town of towns) {
     if (Math.abs(town.chapter - chapter) > 1) continue;
@@ -425,7 +500,6 @@ function drawTown(chapter, camera) {
     const x = resident.x - camera, y = fieldY(resident.x,resident.y);
     const pose = resident.activity === '仕事' ? 9 : 1+Math.floor(clock*(resident.stride > 1 ? 14 : 8))%2;
     drawActor(resident.key,x,y,.68,resident.face,pose);
-    if (index === 0) label(town.resident,x,y - 36,'#ffe0a9',9);
     if (index === 1 && townHour() >= 10 && townHour() < 18) {
       rect(x + 7,y - 12,2,14,'#b68c66');
       if (resident.activity === '漁の支度') diamond(x + 12,y + 1,4,3,'#a6d3cf');
@@ -456,7 +530,7 @@ function drawTown(chapter, camera) {
   const dogX = town.chapter * span + 52 + ((clock * 10 + 32) % 120);
   if (dogX >= camera && dogX <= camera + 640) {
     const dog = picture('enemy-0');
-    if (dog) ctx.drawImage(dog,dogX-camera-15,fieldY(dogX,73)-25,30,30);
+    if (dog) ctx.drawImage(dog,dogX-camera-15,fieldY(dogX,117)-25,30,30);
   }
   if (artQuality !== 'low' && !reducedMotion.matches) {
     const birdX = (clock * 22 + chapter * 131) % 700 - 30;
@@ -732,7 +806,7 @@ function drawOpaqueTerrain(chapter,camera) {
     const y = fieldY(clamp(camera+x,0,limit),31) + Math.sin((camera+x)*.021)*5;
     if (x === -24) ctx.moveTo(x,y); else ctx.lineTo(x,y);
   }
-  ctx.lineTo(675,380); ctx.lineTo(-24,380); ctx.closePath();
+  ctx.lineTo(675,460); ctx.lineTo(-24,460); ctx.closePath();
   ctx.fillStyle = gradient;
   ctx.fill();
   ctx.clip();
@@ -836,6 +910,7 @@ function drawField(chapter, camera) {
     }
   }
   ageLight(ctx);
+  drawTownGround(chapter,camera);
   drawTown(chapter,camera);
   drawPlatforms(chapter,camera);
   drawStage(stagePaths[chapter],camera);
@@ -875,7 +950,6 @@ function drawField(chapter, camera) {
   for (const npc of npcs) {
     if (player.party.includes(npc.name) || Math.abs(npc.x - player.x) > 640) continue;
     drawCompanion(npc.name, npc.x - camera, fieldY(npc.x,104), .8, 1);
-    label(npc.name, npc.x - camera, fieldY(npc.x,104) - 34);
   }
   for (const stone of waysideStones) {
     if (Math.abs(stone.x - player.x) > 640) continue;
@@ -1233,7 +1307,25 @@ function renderScene() {
   }
 }
 
-let fieldCamera = -85;
+let fieldCamera = -295;
+let fieldFocusY = 180;
+let fieldConversation = null;
+
+function drawFieldConversation(camera,elapsed) {
+  const target = nearestTownSpeaker(towns[chapterOf(player.x)]);
+  if (target) fieldConversation = {...target,opacity:1};
+  else if (fieldConversation) fieldConversation.opacity -= elapsed / .24;
+  if (!fieldConversation || fieldConversation.opacity <= 0) return;
+  const {x,y,name,opacity} = fieldConversation;
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  const sx = x - camera, sy = fieldY(x,y) - 39;
+  rect(sx - 5,sy - 21,10,7,'#fff0cd');
+  polygon([[sx - 3,sy - 15],[sx,sy - 15],[sx - 3,sy - 12]],'#fff0cd');
+  for (const dot of [-3,0,3]) rect(sx + dot,sy - 18,1,1,'#60454b');
+  label(name,sx,sy,'#ffe8bf',10);
+  ctx.restore();
+}
 let previousFrame = null;
 let lastUI = 0;
 let lastDraw = -Infinity;
@@ -1247,18 +1339,23 @@ function frame(timestamp) {
     update(elapsed*timeScale,realTime);
     advanceInn(elapsed);
     advanceBath(elapsed);
-    const lookAhead = (player.facing.x || 0) * (gait === 'run' || gait === 'dash' ? 33 : 12);
-    const target = clamp(player.x - 265 + lookAhead,-85,limit - 515);
-    const aimY = mode === 'field' && !interior ? -Math.min(24, jumpHeight * .32) : 0;
-    fieldCameraY = reducedMotion.matches ? 0 : fieldCameraY + (aimY - fieldCameraY) * (1 - Math.exp(-elapsed * 8));
-    fieldCamera = Math.abs(fieldCamera - target) > 350 || reducedMotion.matches ?
+    const lookAhead = (player.facing.x || 0) * (gait === 'run' || gait === 'dash' ? 16 : 5);
+    const target = clamp(player.x - 320 + lookAhead,-320,limit - 320);
+    const aimY = fieldY(player.x,player.y) - 18 - jumpHeight * .55;
+    const snap = reducedMotion.matches || Math.abs(fieldCamera - target) > 125;
+    fieldFocusY = snap ? aimY : fieldFocusY + (aimY - fieldFocusY) * (1 - Math.exp(-elapsed * 9));
+    fieldCameraY = outdoorView() ? clamp(fieldFocusY - 183,-70,90) : 0;
+    if (!outdoorView()) fieldConversation = null;
+    fieldCamera = snap ?
       target : fieldCamera + (target - fieldCamera) * (1 - Math.exp(-elapsed * 9));
   }
   const frameInterval = artQuality === 'low' ? 47 : artQuality === 'medium' ? 24 : 15;
   if (!document.hidden && !battle?.intro && timestamp - lastDraw >= frameInterval) {
     ctx.setTransform(1,0,0,1,0,0);
     renderScene();
+    if (outdoorView()) drawFieldConversation(fieldCamera,Math.min(.1,(timestamp-lastDraw)/1000));
     presentScene();
+    if (battle?.command) updateBattleStageBottom();
     lastDraw = timestamp;
   }
   if (timestamp - lastUI > 55) {

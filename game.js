@@ -124,7 +124,7 @@ function load(data) {
   player.y = modern || oldMap ? numeric(data.y, 104, fieldTop, fieldBottom) : 104;
   restoreStage(data.stage);
   if (waterBlocks(player.x, player.y)) player.y = 54;
-  if (!data.town?.room && fieldBarrier(player.x,player.y)) player.y = player.y < 104 ? 56 : 146;
+  if (!data.town?.room && fieldBarrier(player.x,player.y)) player.y = 104;
   if (Array.isArray(data.trailCaches)) {
     for (const index of data.trailCaches) if (Number.isInteger(index) && index >= 0 && index <= last) trailCaches.add(index);
   }
@@ -365,9 +365,21 @@ for (const type of ['gesturestart','gesturechange','contextmenu']) {
 }
 // Touch activation is available on pointerup on mobile browsers.
 function unlockGameAudio() {
-  if (audio.context?.state !== 'running') audio.unlock();
+  audio.unlock(true);
 }
 document.addEventListener('pointerup', unlockGameAudio, {capture:true});
+document.addEventListener('touchend', unlockGameAudio, {capture:true,passive:true});
+function restoreGameAudio() {
+  if (document.hidden || !audio.context) return;
+  audio.unlock();
+  audio.recoverMusic();
+}
+document.addEventListener('visibilitychange', restoreGameAudio);
+window.addEventListener('pageshow', restoreGameAudio);
+window.matchMedia('(orientation: portrait)').addEventListener('change', () => {
+  clearInput();
+  restoreGameAudio();
+});
 document.addEventListener('click', event => {
   unlockGameAudio();
   if (event.target instanceof Element && event.target.closest('#panel-buttons button, #pause, #battle-options button')) {
@@ -380,7 +392,7 @@ function fieldTrack() {
   if (interior) return interior.site.kind === 'inn' ? 'innEntry' : interior.site.kind === 'tavern' ? 'tavern' :
     ['regional','trailroom','secret'].includes(interior.site.kind) ? 'dungeon' : 'town' + interior.site.chapter;
   const chapter = chapterOf(player.x);
-  if (player.x - chapter * span >= 0 && player.x - chapter * span < 355) return 'town' + chapter;
+  if (player.x - chapter * span >= 0 && player.x - chapter * span < townDistrictEnd) return 'town' + chapter;
   if ([3,6,9,11].includes(chapter)) return 'dungeon';
   const track = prefectures[chapter].terrain;
   return ['forest','coast','snow'].includes(track) ? track : 'field';

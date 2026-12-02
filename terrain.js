@@ -1,5 +1,5 @@
 const fieldTop = 24;
-const fieldBottom = 182;
+const fieldBottom = 207;
 const seasonIndex = () => Math.floor(townDay() / 30) % 4;
 
 // A stable layout for every chapter, with logical map coordinates retained for old saves.
@@ -15,7 +15,7 @@ const fieldLayouts = prefectures.map((region, chapter) => {
     snow:'#a6b6bb',river:'#8c7f66'}[region.terrain];
   return {amplitude, wave:121 + seed % 94, phase:seed % 27 * .29, foliage, roadTone,
     water:['coast','river','water'].includes(region.terrain), terrace:region.terrain === 'mountain',
-    bridge:chapter * span + 555 + seed % 87, bench:chapter * span + 309, vending:chapter * span + 211};
+    bridge:chapter * span + 555 + seed % 87, bench:chapter * span + 377, vending:chapter * span + 211};
 });
 
 function terrainOffset(x) {
@@ -28,7 +28,7 @@ const fieldY = (x,y) => y + 96 + terrainOffset(x);
 
 function districtFixtures(chapter) {
   const layout = fieldLayouts[chapter];
-  return [{kind:'bench',x:layout.bench,y:166}, {kind:'vending',x:layout.vending,y:75}];
+  return [{kind:'bench',x:layout.bench,y:148}, {kind:'vending',x:layout.vending,y:75}];
 }
 function nearbyFixture() {
   return districtFixtures(chapterOf(player.x)).find(fixture => closeTo(fixture.x,fixture.y,13));

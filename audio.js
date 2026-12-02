@@ -102,11 +102,13 @@ class GameAudio {
     this.step = 0;
   }
 
-  unlock() {
+  unlock(userGesture = false) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
     if (!this.context) {
-      const context = this.context = new AudioContext();
+      let context;
+      try { context = new AudioContext(); } catch { return; }
+      this.context = context;
       this.master = context.createGain();
       this.master.connect(context.destination);
       this.bgm = context.createGain();
@@ -122,15 +124,21 @@ class GameAudio {
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
       this.setVolume(this.volume, this.muted);
       this.setMix(this.musicVolume,this.effectsVolume);
+      context.addEventListener('statechange', () => {
+        if (context.state === 'running') this.recoverMusic();
+      });
       this.selectMusic(this.track,this.recording);
       this.timer = setInterval(() => this.schedule(), 40);
     }
-    if (this.context.state !== 'running' && !this.resumeRequest) {
-      this.resumeRequest = this.context.resume().then(() => {
+    if (this.context.state !== 'running' && (userGesture || !this.resumeRequest)) {
+      const request = this.context.resume().then(() => {
         const pending = this.pendingEffect;
         this.pendingEffect = null;
         if (pending && performance.now()-pending.at < 500) this.play(pending.effect);
-      }).catch(() => {}).finally(() => { this.resumeRequest = null; });
+      }).catch(() => {}).finally(() => {
+        if (this.resumeRequest === request) this.resumeRequest = null;
+      });
+      this.resumeRequest = request;
     }
   }
 
@@ -159,7 +167,7 @@ class GameAudio {
   rememberRecording(id,buffer) {
     if (!['06','07','08','09','10','11','12','13','27','28'].includes(id)) return;
     const size = entry=>entry.length*entry.numberOfChannels*4;
-    const budget = 128*1024*1024;
+    const budget = 40*1024*1024;
     if (size(buffer) > budget) return;
     this.preparedRecordings.delete(id);
     this.preparedRecordings.set(id,buffer);
@@ -270,7 +278,12 @@ class GameAudio {
       signal.addEventListener('abort', () => resolve(null), {once:true});
     });
     const pending = this.preparation?.id === id ? this.preparation.result : this.decodeRecording(id,signal);
-    const buffer = await Promise.race([pending,deadline]);
+    const retried = pending.then(async buffer => {
+      if (buffer || signal.aborted || ['missing','unreadable'].includes(this.recordingStatus.get(id))) return buffer;
+      await new Promise(resolve => setTimeout(resolve,750));
+      return signal.aborted ? null : this.decodeRecording(id,signal);
+    });
+    const buffer = await Promise.race([retried,deadline]);
     clearTimeout(fallback);
     clearTimeout(timeout);
     if (this.musicRequest !== request) return false;
@@ -353,6 +366,13 @@ class GameAudio {
     this.step = 0;
     this.next = this.context.currentTime+this.musicFadeDelay+(immediate ? .004 : .025);
     if (immediate) this.schedule();
+  }
+
+  recoverMusic() {
+    const id = this.previewId || this.recording;
+    if (document.hidden || !id || this.interlude || this.musicRequest || this.playingId === id ||
+        ['missing','unreadable'].includes(this.recordingStatus.get(id))) return;
+    this.selectMusic(this.track,id);
   }
 
   refreshRecording() {
