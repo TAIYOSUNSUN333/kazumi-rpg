@@ -12,7 +12,7 @@ with sync_playwright() as pw:
     results = page.evaluate("""async () => {
       const rows = [];
       for (const track of bgmById.values()) {
-        const buffer = await audio.decodeRecording(track.id);
+        const buffer = await audio.decodeRecording(track.id, new AbortController().signal);
         if (!buffer) throw Error('Decode failed: ' + track.id);
         const channels = Array.from({length:buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i));
         function quiet(from, step) {
@@ -30,10 +30,14 @@ with sync_playwright() as pw:
     assert len(results) == 30, results
     for row in results:
         print(json.dumps(row))
+    page.get_by_role('button',name='はじめる',exact=True).tap()
+    page.get_by_role('button',name='プロローグをスキップ',exact=True).tap()
+    page.get_by_role('button',name='第1章へ',exact=True).tap()
+    page.wait_for_function('audio.playingId === "13"')
     for track in ('09', '10', '11'):
         for sample in ('cold', 'repeat'):
             if sample == 'cold':
-                page.evaluate('''(id) => { audio.recordings?.delete(id); }''', track)
+                page.evaluate('''(id) => { audio.preparedRecordings.delete(id); }''', track)
             timing = page.evaluate("""async (id) => {
               const ctx=audio.context, started=performance.now(), old=ctx.createBufferSource;
               return await new Promise((resolve,reject) => {
