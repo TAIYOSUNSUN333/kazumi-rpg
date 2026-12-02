@@ -61,9 +61,16 @@ with sync_playwright() as pw:
     page.evaluate('player.x = 180')
     page.wait_for_function('Math.abs(player.x-fieldCamera-320) < 16 && sceneView.scale >= 2.8')
     snapshot = page.evaluate('JSON.stringify(readAdventure())')
-    for viewport in [{'width': 844, 'height': 390}, {'width': 390, 'height': 844}]:
+    page.evaluate("""() => {
+      window.testRotations = 0;
+      matchMedia('(orientation: portrait)').addEventListener('change', () => window.testRotations++);
+    }""")
+    for rotation, viewport in enumerate([{'width': 844, 'height': 390}, {'width': 390, 'height': 844}], 1):
         page.set_viewport_size(viewport)
-        page.wait_for_function('canvas.clientWidth === innerWidth && canvas.height === sceneView.height')
+        page.wait_for_function("""({rotation, width}) =>
+          testRotations >= rotation && canvas.clientWidth === width &&
+          sceneView.height === Math.round(640 * canvas.clientHeight / width)""",
+                               arg={'rotation': rotation, 'width': viewport['width']})
         assert page.evaluate("""() => {
           const bounds = canvas.getBoundingClientRect();
           const point = canvasPoint(bounds.width/2,bounds.height/2);
@@ -71,9 +78,12 @@ with sync_playwright() as pw:
             Math.abs((fieldY(player.x,player.y)-fieldCameraY)-point.y) < 30;
         }""")
         assert page.evaluate('JSON.stringify(readAdventure())') == snapshot
-    page.keyboard.down('ArrowRight')
+    page.mouse.move(45, 300)
+    page.mouse.down()
+    page.mouse.move(95, 300)
     page.wait_for_function('player.x > 186')
-    page.keyboard.up('ArrowRight')
+    page.mouse.up()
+    page.wait_for_function('joystick.id === null')
 
     # A v11 coordinate that now falls inside a building must load onto a clear lane.
     page.evaluate("""() => {
