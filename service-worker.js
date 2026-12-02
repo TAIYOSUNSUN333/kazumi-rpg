@@ -3,8 +3,7 @@ const cachePrefix = 'kazumi-rpg-';
 const cacheName = cachePrefix + 'action-14';
 const shellFiles = [
   './', './index.html', './game.css', './manifest.webmanifest',
-  './prefectures.js', './world.js', './riddles.js', './stones.js', './bgm.js', './audio.js',
-  './companions.js', './towns.js', './tourism.js', './visual-world.js', './graphics.js', './battlefield.js',
+  './prefectures.js', './world.js', './riddles.js', './stones.js', './bgm.js', './companions.js', './towns.js', './tourism.js', './visual-world.js', './graphics.js', './battlefield.js',
   './bath.js', './inn.js', './terrain.js', './stages.js', './movement.js', './command-battle.js',
   './action-battle.js', './encounter-group.js', './summons.js', './market.js', './family.js', './boss-intro.js', './prologue.js', './road-story.js', './game.js', './action-render.js', './lodging-render.js', './render.js',
   './assets/title-logo.jpg', './assets/opening-landscapes.webp', './assets/opening-cast.webp',

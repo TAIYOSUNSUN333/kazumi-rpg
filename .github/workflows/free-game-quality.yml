@@ -1,10 +1,8 @@
-name: Kazumi free quality checks
+name: Kazumi isolated quality verification
 
 on:
-  pull_request:
-  workflow_dispatch:
-  schedule:
-    - cron: '47 */3 * * *'
+  push:
+    branches: [automation/quality-verification]
 
 permissions:
   contents: read
@@ -36,7 +34,7 @@ jobs:
         run: |
           set -eu
           options=()
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/automation/quality-verification && "$GITHUB_EVENT_NAME" != pull_request ]]; then
             options+=(--repair)
           fi
           status=0
@@ -57,12 +55,21 @@ jobs:
           "$RUNNER_TEMP/kazumi-venv/bin/pip" install 'playwright==1.62.0'
           "$RUNNER_TEMP/kazumi-venv/bin/python" -m playwright install chromium
       - name: Test opening, mobile, and offline game
-        run: bash .github/scripts/check-game.sh
+        run: |
+          bash .github/scripts/check-game.sh
+          python3 -m http.server 39174 --bind 127.0.0.1 > "$RUNNER_TEMP/kazumi-audio.log" 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS http://127.0.0.1:39174/ -o /dev/null; then break; fi
+            sleep .5
+          done
+          KAZUMI_TEST_URL=http://127.0.0.1:39174/ python3 tests/bgm_smoke.py
+          KAZUMI_TEST_URL=http://127.0.0.1:39174/ python3 /dev/stdin < .github/scripts/verify-real-bgm.py
 
   propose:
     name: Submit tested offline-cache repair
     needs: verify
-    if: github.ref == 'refs/heads/main' && needs.verify.outputs.candidate == 'true'
+    if: github.ref == 'refs/heads/automation/quality-verification' && needs.verify.outputs.candidate == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -78,13 +85,13 @@ jobs:
           BASE: ${{ needs.verify.outputs.base }}
         run: |
           set -euo pipefail
-          [[ $(git ls-remote --exit-code origin refs/heads/main | cut -f1) == "$BASE" ]]
-          open=$(gh pr list --head "automation/offline-${BASE:0:12}" --state all --json url --jq '.[0].url // ""')
+          [[ $(git ls-remote --exit-code origin refs/heads/automation/quality-verification | cut -f1) == "$BASE" ]]
+          open=$(gh pr list --head "automation/test-offline-${BASE:0:12}" --state all --json url --jq '.[0].url // ""')
           if [[ -n "$open" ]]; then
             echo "同じ基底コミットの既存PR $open" >> "$GITHUB_STEP_SUMMARY"
             exit
           fi
-          branch="automation/offline-${BASE:0:12}"
+          branch="automation/test-offline-${BASE:0:12}"
           python3 .github/scripts/audit-game.py --repair
           [[ $(git diff --name-only) == service-worker.js ]]
           git add service-worker.js
@@ -99,7 +106,7 @@ jobs:
           else
             git push "--force-with-lease=$ref:" origin "HEAD:$ref"
           fi
-          url=$(gh pr create --base main --head "$branch" --draft \
+          url=$(gh pr create --base automation/quality-verification --head "$branch" --draft \
             --title 'オフラインキャッシュの登録漏れを修正 [skip netlify]' \
             --body "既存の起動用JSをキャッシュに追加。序章・スマホ・オフラインの検証に合格しました。検証ログ $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
           echo "検証済みドラフトPR $url" >> "$GITHUB_STEP_SUMMARY"
