@@ -1,0 +1,15 @@
+{
+  "categories": {
+    "人物・仲間・NPC": {"target": 3100, "status": "暫定", "source": "GAME_SPEC.md の仲間候補100人・住民3,000人を起点。重複と主要人物は精査する。"},
+    "通常モンスター": {"target": 500, "status": "仕様から算出", "source": "GAME_SPEC.md の基本500種。属性色違いは独立素材に含めない。"},
+    "中ボス・大ボス・隠しボス": {"target": 106, "status": "暫定", "source": "47章各2体とGAME_SPEC.mdの隠しボス12体。重複・上位ボスは精査する。"},
+    "召喚獣": {"target": 3, "status": "暫定", "source": "GAME_SPEC.md の第3・6・9章の契約地域を起点とする。"},
+    "武器・防具・装飾品": {"target": 2700, "status": "仕様から算出", "source": "GAME_SPEC.md の装備2,700種を基準とする専用素材の目安。"},
+    "魔法・必殺技・エフェクト": {"target": null, "status": "調査中", "source": "魔法、必殺技、共通エフェクトの固有数を精査する。"},
+    "建物・店舗・ダンジョン": {"target": 60, "status": "暫定", "source": "GAME_SPEC.md の60集落に固有の外観セットを各1組。施設単体の総数は調査中。"},
+    "背景・自然・フィールド": {"target": 47, "status": "仕様から算出", "source": "全47章の地域専用背景セットを各1組。"}
+  },
+  "entries": [
+    {"id": "soso-base-motion", "category": "人物・仲間・NPC", "file": "assets/soso-base-motion.webp", "renderer": "render.js", "key": "picture('soso-base-motion')", "frames": 8, "license": "本プロジェクト独自制作。制作元 .github/art/draw-soso.py", "review": "ソソの睡眠・喜怒哀楽・防御、アクション戦闘の個別攻撃を拡充する。"}
+  ]
+}

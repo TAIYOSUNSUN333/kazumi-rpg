@@ -30,8 +30,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Verify audit and patch-policy tests
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Audit graphics inventory and development gaps
+        run: python3 .github/scripts/audit-art.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Audit assets and rank actionable findings
         id: audit
         run: |

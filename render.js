@@ -180,7 +180,7 @@ function drawPartyMember(member,x,y,scale,face,pose) {
   } else drawActor(member.name,x,y,scale,face,pose);
 }
 
-function drawCat(x, y, scale, formIndex = 0) {
+function drawCat(x, y, scale, formIndex = 0, streetAnimal = false) {
   const sheet = picture('soso');
   const active = battle?.command?.action?.actor.id === 'cat' || battle?.command?.catGlowUntil > clock ||
     battle?.catEffect?.until > clock;
@@ -196,6 +196,24 @@ function drawCat(x, y, scale, formIndex = 0) {
     ctx.drawImage(sosoFormArt(formIndex),x-width/2,y-height+8*scale+float,width,height);
     if (active) drawElementPattern(ctx,x,y-height*.45,26*scale,
       ['', '炎','氷','雷','闇','全'][formIndex],formIndex,(clock*.72)%1);
+    return;
+  }
+  const motionSheet = !formIndex && !streetAnimal ? picture('soso-base-motion') : null;
+  if (motionSheet) {
+    const beat = Math.floor(clock * (gait === 'run' ? 14 : 8));
+    const motionFrame = battle && !cat.hp ? 7 :
+      active ? 4 :
+      reducedMotion.matches ? 0 :
+      following ? (gait === 'run' && beat % 3 === 0 ? 4 : 2 + beat % 2) :
+      grooming ? 5 + Math.floor(clock * 3) % 2 :
+      clock % 4.6 > 4.43 ? 1 : 0;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(x,y);
+    if (following && player.x < cat.x) ctx.scale(-1,1);
+    ctx.drawImage(motionSheet,motionFrame*128,0,128,128,
+      -25*scale,-40*scale,50*scale,50*scale);
+    ctx.restore();
     return;
   }
   if (!sheet) return;
@@ -451,7 +469,7 @@ function drawTown(chapter, camera) {
   const animalX = town.chapter * span + 71 + ((clock * 14 + 51) % 174);
   if (animalX >= camera && animalX <= camera + 640) {
     const lane = 125 + Math.sin(clock * .8) * 8;
-    drawCat(animalX - camera,fieldY(animalX,lane),.55);
+    drawCat(animalX - camera,fieldY(animalX,lane),.55,0,true);
   }
   const dogX = town.chapter * span + 52 + ((clock * 10 + 32) % 120);
   if (dogX >= camera && dogX <= camera + 640) {
