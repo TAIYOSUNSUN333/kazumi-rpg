@@ -10,7 +10,8 @@ const shellFiles = [
   './assets/portrait-0.webp', './assets/story-0.webp', './assets/land-0.webp',
   './assets/actors.webp', './assets/soso.webp', './assets/action-poses.webp',
   './assets/enemy-illustrations.webp', './assets/enemy-0.webp', './assets/enemy-1.webp', './assets/enemy-2.webp',
-  './assets/enemy-3.webp', './assets/arena-market.webp', './assets/arena-forest.webp'
+  './assets/enemy-3.webp', './assets/arena-market.webp', './assets/arena-forest.webp',
+  './audio.js'
 ];
 const scope = self.registration.scope;
 const shellURLs = new Set(shellFiles.map(path => new URL(path,scope).href));
