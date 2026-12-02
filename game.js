@@ -124,7 +124,12 @@ function load(data) {
   player.y = modern || oldMap ? numeric(data.y, 104, fieldTop, fieldBottom) : 104;
   restoreStage(data.stage);
   if (waterBlocks(player.x, player.y)) player.y = 54;
-  if (!data.town?.room && fieldBarrier(player.x,player.y)) player.y = player.y < 104 ? 56 : 146;
+  if (!data.town?.room && fieldBarrier(player.x,player.y)) {
+    const safeRow = Array.from({length:fieldBottom-fieldTop+1},(_,i) => fieldTop+i)
+      .sort((a,b) => Math.abs(a-player.y)-Math.abs(b-player.y))
+      .find(row => !fieldBarrier(player.x,row));
+    if (safeRow !== undefined) player.y = safeRow;
+  }
   if (Array.isArray(data.trailCaches)) {
     for (const index of data.trailCaches) if (Number.isInteger(index) && index >= 0 && index <= last) trailCaches.add(index);
   }
@@ -226,8 +231,9 @@ function tiltJoystick(event) {
   const x = (event.clientX - joystick.centerX) / joystick.radius;
   const y = (event.clientY - joystick.centerY) / joystick.radius;
   const length = Math.hypot(x,y);
-  joystick.x = length < .13 ? 0 : x / Math.max(1,length);
-  joystick.y = length < .13 ? 0 : y / Math.max(1,length);
+  const strength = clamp((length - .10) / .90, 0, 1);
+  joystick.x = length ? x / length * strength : 0;
+  joystick.y = length ? y / length * strength : 0;
   $('stick-knob').style.transform = 'translate(-50%, -50%) translate(' + joystick.x * joystick.radius * .82 +
     'px, ' + joystick.y * joystick.radius * .82 + 'px)';
 }
@@ -589,6 +595,7 @@ function settings() {
   testEffect.onclick = () => audio.play('hit');
   $('panel-body').append(testEffect);
   graphicsSettings();
+  fieldZoomSettings();
   bossWarningSettings();
   const style = document.createElement('select');
   for (const [value,text] of [['action','アクション'],['command','コマンド']]) {
@@ -1495,7 +1502,7 @@ function update(dt, elapsed = dt) {
   updateJump(dt);
   const input = playableInput();
   if (moveWithInput(dt)) return;
-  if (checkZoneContact(input.magnitude > .01 || Boolean(dashMotion))) return;
+  if (checkZoneContact(input.magnitude > .01 || Boolean(dashMotion),input.y)) return;
   if (interior) return;
   if (!paused) updateFireballs(dt);
   if (paused) return;

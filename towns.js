@@ -53,10 +53,10 @@ const towns = [
   if (!services.includes('weapon') && !services.includes('armor') && !extra.includes('visitor')) extra.push('visitor');
   const kinds = [...services,...extra,'secret'];
   const sites = kinds.map((kind,i) => ({
-    id:chapter + '-' + kind, chapter, kind, x:base + 49 + i*37 + (chapter*11 + i*3)%6,
-    row:59 + (i%2)*8, upper:true,
-    width:kind === 'inn' ? 23 : kind === 'home' ? 16 : 17+(chapter+i*2)%5,
-    height:kind === 'inn' ? 49 : kind === 'home' ? 33 : 36+(chapter*3+i*5)%13,
+    id:chapter + '-' + kind, chapter, kind, x:base + (i < 7 ? 49 + i*44 : 94 + (i-7)*53),
+    row:i < 7 ? 59 + (i%2)*8 : 148, upper:i < 7,
+    width:kind === 'inn' ? 23 : kind === 'home' ? 14 : kind === 'bank' ? 22 : 16+(chapter+i*2)%4,
+    height:kind === 'inn' ? 49 : kind === 'home' ? 31 : kind === 'bank' ? 44 : 34+(chapter*3+i*5)%13,
     ...(kind === 'secret' ? {seal:{solved:false}} : {})
   }));
   if (!sites.some(site => site.kind === 'clinic')) {
@@ -219,7 +219,7 @@ function entranceNearHero(contact = false) {
     if (site.kind === 'secret' && !(townQuests[site.chapter] > 0)) return nearest;
     if (contact) {
       const delta = (player.y - site.row) * (site.upper ? 1 : -1);
-      if (Math.abs(site.x - player.x) > 21 || delta < -5 || delta > 8) return nearest;
+      if (Math.abs(site.x - player.x) > 13 || delta < -5 || delta > 12) return nearest;
     } else if (!withinDoor(site)) return nearest;
     return !nearest || Math.hypot(site.x - player.x,site.row - player.y) <
       Math.hypot(nearest.x - player.x,nearest.row - player.y) ? site : nearest;
@@ -245,7 +245,7 @@ function interactGesture(y,ladder) {
   return true;
 }
 
-function checkZoneContact(manual) {
+function checkZoneContact(manual, vertical) {
   if (battle || !manual || !movementAllowed() || (jumpHeight > 8 && !interior)) return false;
   if (interior) {
     if (interior.y >= 293 && Math.abs(interior.x - 320) < 61) return exitRoom();
@@ -258,7 +258,7 @@ function checkZoneContact(manual) {
     return false;
   }
   const site = entranceNearHero(true);
-  if (!site || site === exitDoorLock || nearbyLadder() && Math.abs(site.x - player.x) > 11) return false;
+  if (!site || vertical * (site.upper ? -1 : 1) < .2 || site === exitDoorLock || nearbyLadder() && Math.abs(site.x - player.x) > 11) return false;
   return enterTownDoor(site);
 }
 
